@@ -5,25 +5,27 @@
  * localStorage synchronization, active tabs, search queries, modals, and PDF invoice triggers.
  */
 
-import React, { useState, useEffect } from 'react';
+import React, { lazy, Suspense, useState, useEffect } from 'react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { Header } from './components/Header';
 import { HeroBanner } from './components/HeroBanner';
 import { CarGrid } from './components/CarGrid';
-import { CarDetailModal } from './components/CarDetailModal';
-import { CartDrawer } from './components/CartDrawer';
-import { CheckoutView } from './components/CheckoutView';
-import { OrderConfirmationModal } from './components/OrderConfirmationModal';
-import { TestDriveModal } from './components/TestDriveModal';
 import { BrandsSection } from './components/BrandsSection';
 import { ReviewsSection } from './components/ReviewsSection';
-import { ProfileView } from './components/ProfileView';
-import { ContactView } from './components/ContactView';
-import { AboutView } from './components/AboutView';
 import { Footer } from './components/Footer';
-import { AuthModal } from './components/AuthModal';
-import { AdminPortalView } from './components/AdminPortalView';
 import { PageNavigation } from './components/PageNavigation';
+
+// Load secondary pages and overlays only when the visitor opens them.
+const CheckoutView = lazy(() => import('./components/CheckoutView').then((module) => ({ default: module.CheckoutView })));
+const ProfileView = lazy(() => import('./components/ProfileView').then((module) => ({ default: module.ProfileView })));
+const ContactView = lazy(() => import('./components/ContactView').then((module) => ({ default: module.ContactView })));
+const AboutView = lazy(() => import('./components/AboutView').then((module) => ({ default: module.AboutView })));
+const AdminPortalView = lazy(() => import('./components/AdminPortalView').then((module) => ({ default: module.AdminPortalView })));
+const CarDetailModal = lazy(() => import('./components/CarDetailModal').then((module) => ({ default: module.CarDetailModal })));
+const CartDrawer = lazy(() => import('./components/CartDrawer').then((module) => ({ default: module.CartDrawer })));
+const TestDriveModal = lazy(() => import('./components/TestDriveModal').then((module) => ({ default: module.TestDriveModal })));
+const OrderConfirmationModal = lazy(() => import('./components/OrderConfirmationModal').then((module) => ({ default: module.OrderConfirmationModal })));
+const AuthModal = lazy(() => import('./components/AuthModal').then((module) => ({ default: module.AuthModal })));
 
 import { LUXURY_CARS } from './data/cars';
 import {
@@ -37,7 +39,9 @@ import {
   DocumentVerification,
   ActiveTab,
 } from './types';
-import { calculateTaxBreakdown } from './utils/taxCalculator';
+import { calculateTaxBreakdown, formatCurrency } from './utils/taxCalculator';
+import { loadCartForUser, persistCartForUser } from './utils/cartStorage';
+import { sendAdminEmailNotification, sendCustomerEmailNotification } from './utils/emailNotifications';
 import {
   auth,
   updateUserProfileDoc,
@@ -45,6 +49,8 @@ import {
   saveOrderToFirestore,
   fetchUserTestDrives,
   saveTestDriveToFirestore,
+  updateTestDriveStatusInFirestore,
+  cancelOrderForCustomer,
   logoutUser,
   syncUserProfileDoc,
   isCurrentUserAdmin,
@@ -56,6 +62,21 @@ export default function App() {
   const [tabHistory, setTabHistory] = useState<ActiveTab[]>([]);
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedBrandFilter, setSelectedBrandFilter] = useState<string | null>(null);
+
+  // Open the booking flow without leaving another dialog mounted underneath it.
+  // Customers must be signed in before a booking form can be opened.
+  const openTestDrive = (car?: Car) => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      showToast('Please sign in before booking a test drive.');
+      return;
+    }
+
+    setSelectedCarForTestDrive(car ?? null);
+    setSelectedCarForModal(null);
+    setCartDrawerOpen(false);
+    setTestDriveModalOpen(true);
+  };
 
   // Keep a lightweight in-app history so Back returns to the page the user actually came from.
   const navigateToTab = (nextTab: ActiveTab) => {
@@ -82,6 +103,15 @@ export default function App() {
       return history.slice(0, -1);
     });
   };
+
+
+  // Every top-level page opens at its beginning. The fixed header remains visible.
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeTab]);
 
 
   // Firebase Auth State
@@ -113,23 +143,9 @@ export default function App() {
     }
   });
 
-  // Shopping Cart State
-  const [cartItems, setCartItems] = useState<CartItem[]>(() => {
-    const saved = localStorage.getItem('autoSpotHub_cart');
-    if (!saved) return [];
-
-    try {
-      const parsed = JSON.parse(saved) as CartItem[];
-      // Keep cart thumbnails aligned with the catalogue's local image assets too.
-      return parsed.flatMap((item) => {
-        const currentCar = LUXURY_CARS.find((car) => car.id === item.car.id);
-        // Drop cart entries for vehicles removed from the current catalogue.
-        return currentCar ? [{ ...item, car: currentCar }] : [];
-      });
-    } catch {
-      return [];
-    }
-  });
+  // Shopping carts are account-scoped. Visitors must sign in before adding vehicles.
+  // Never restore a shared/guest cart because it can leak one customer's selections to another.
+  const [cartItems, setCartItems] = useState<CartItem[]>([]);
 
   // Completed Orders State
   // Customer-owned records are intentionally not initialized from localStorage.
@@ -149,39 +165,60 @@ export default function App() {
     city: '',
     pincode: '',
     avatarUrl: '',
-    carsViewedCount: 12,
+    carsViewedCount: 0,
   });
 
   // Listen to Firebase Auth state change
   // Subscribe once to Firebase Auth so every route reacts to sign-in/sign-out consistently.
   useEffect(() => {
+    let authChangeVersion = 0;
     const unsubscribe = onAuthStateChanged(auth, async (fbUser) => {
+      const requestVersion = ++authChangeVersion;
+
+      // Immediately isolate the visible state for the newly active account. A signed-out
+      // visitor never sees a previous account's cart, orders, or appointments.
+      setCartItems(fbUser ? loadCartForUser(fbUser.uid) : []);
       setCurrentUser(fbUser);
-      if (fbUser) {
-        // Admin status comes only from a Firebase Auth custom claim.
+      setCartDrawerOpen(false);
+      setOrders([]);
+      setTestDrives([]);
+      setIsAdmin(false);
+
+      if (!fbUser) {
+        setUserProfile({
+          uid: '', name: 'Luxury Collector', email: '', phone: '', address: '',
+          city: '', pincode: '', avatarUrl: '', carsViewedCount: 0,
+        });
+        return;
+      }
+
+      try {
         const admin = await isCurrentUserAdmin(fbUser);
+        if (requestVersion !== authChangeVersion) return;
         setIsAdmin(admin);
 
-        // Sync & load user profile from Firestore
         const profile = await syncUserProfileDoc(fbUser);
-        if (profile) {
-          setUserProfile(profile);
-        }
-        // Load user orders from Firestore
+        if (requestVersion !== authChangeVersion) return;
+        if (profile) setUserProfile(profile);
+
         const userOrders = await fetchUserOrders(fbUser.uid);
+        if (requestVersion !== authChangeVersion) return;
         setOrders(userOrders);
 
-        // Load user test drives from Firestore
         const userTDs = await fetchUserTestDrives(fbUser.uid);
+        if (requestVersion !== authChangeVersion) return;
         setTestDrives(userTDs);
-      } else {
-        setOrders([]);
-        setTestDrives([]);
-        setIsAdmin(false);
+      } catch (error) {
+        if (requestVersion === authChangeVersion) {
+          console.error('Unable to load customer account data:', error);
+        }
       }
     });
 
-    return () => unsubscribe();
+    return () => {
+      authChangeVersion += 1;
+      unsubscribe();
+    };
   }, []);
 
   // Global Dealership Reviews State
@@ -230,8 +267,8 @@ export default function App() {
 
   // --- LOCALSTORAGE SYNCHRONIZATION EFFECTS ---
   useEffect(() => {
-    localStorage.setItem('autoSpotHub_cart', JSON.stringify(cartItems));
-  }, [cartItems]);
+    persistCartForUser(currentUser?.uid ?? null, cartItems);
+  }, [cartItems, currentUser?.uid]);
 
   useEffect(() => {
     localStorage.setItem('autoSpotHub_reviews', JSON.stringify(reviewsList));
@@ -250,6 +287,12 @@ export default function App() {
   // Add vehicle to Shopping Cart
   // Keep cart operations in one place so cards, details and future features share the same rules.
   const handleAddToCart = (car: Car) => {
+    if (!currentUser) {
+      setAuthModalOpen(true);
+      showToast('Please sign in before adding a vehicle to your cart.');
+      return;
+    }
+
     const exists = cartItems.some((item) => item.car.id === car.id);
     if (exists) {
       showToast(`${car.make} ${car.model} is already in your cart.`);
@@ -344,11 +387,230 @@ export default function App() {
     try {
       await saveTestDriveToFirestore(newAppt);
       setTestDrives((prev) => [newAppt, ...prev]);
-      showToast(`Test Drive appointment scheduled for ${appointmentData.preferredDate}!`);
+
+      // Send emails only after Firestore confirms the booking. Email delivery
+      // failure must never undo the customer's successfully saved appointment.
+      let customerEmailSent = false;
+      let showroomEmailSent = false;
+      try {
+        await sendAdminEmailNotification({
+          senderName: 'Auto Spot Hub',
+          replyTo: appointmentData.email,
+          subject: `New test-drive booking: ${appointmentData.carName}`,
+          message: [
+            'A new test-drive request has been saved on Auto Spot Hub.',
+            '',
+            `Booking ID: ${newAppt.id}`,
+            `Customer: ${appointmentData.fullName}`,
+            `Email: ${appointmentData.email}`,
+            `Phone: ${appointmentData.phone}`,
+            `Vehicle: ${appointmentData.carName}`,
+            `Preferred date: ${appointmentData.preferredDate}`,
+            `Preferred time: ${appointmentData.preferredTime}`,
+            `Preferred location: ${appointmentData.address}`,
+            `Account UID: ${currentUser.uid}`,
+          ].join('\n'),
+        });
+        showroomEmailSent = true;
+      } catch (notificationError) {
+        console.error('Test-drive booking was saved, but the showroom email alert failed:', notificationError);
+      }
+
+      try {
+        await sendCustomerEmailNotification({
+          recipientName: appointmentData.fullName,
+          recipientEmail: appointmentData.email,
+          subject: `Test-drive request received: ${appointmentData.carName}`,
+          message: [
+            'We have received your test-drive request. Your request is saved with the status: Scheduled.',
+            'Our showroom team will contact you to confirm the appointment details and availability.',
+            '',
+            `Booking reference: ${newAppt.id}`,
+            `Vehicle: ${appointmentData.carName}`,
+            `Preferred date: ${appointmentData.preferredDate}`,
+            `Preferred time: ${appointmentData.preferredTime}`,
+            `Preferred location: ${appointmentData.address}`,
+          ].join('\n'),
+        });
+        customerEmailSent = true;
+      } catch (notificationError) {
+        console.error('Test-drive booking was saved, but the customer confirmation email failed:', notificationError);
+      }
+
+      showToast(customerEmailSent && showroomEmailSent
+        ? 'Test-drive request saved. Customer confirmation and showroom alert were accepted by EmailJS.'
+        : customerEmailSent
+          ? 'Test-drive request saved and customer email accepted, but the showroom alert failed. Check EmailJS Email History.'
+          : showroomEmailSent
+            ? 'Test-drive request saved and showroom alert accepted, but customer email failed. Check EmailJS Email History.'
+            : 'Test-drive request saved, but email notifications failed. Check EmailJS settings and Email History.');
       return true;
     } catch {
       showToast('Unable to save the test-drive booking. Please try again.');
       return false;
+    }
+  };
+
+  // Allow customers to cancel only their own currently scheduled appointment.
+  const handleCancelTestDrive = async (testDriveId: string): Promise<void> => {
+    if (!currentUser) {
+      throw new Error('Please sign in again to manage your test-drive booking.');
+    }
+
+    const appointment = testDrives.find((item) => item.id === testDriveId);
+    if (!appointment || appointment.userId !== currentUser.uid) {
+      throw new Error('This booking could not be found in your account.');
+    }
+    if (appointment.status !== 'Scheduled') {
+      throw new Error('Only scheduled test drives can be cancelled.');
+    }
+
+    try {
+      await updateTestDriveStatusInFirestore(testDriveId, 'Cancelled');
+      setTestDrives((previous) => previous.map((item) =>
+        item.id === testDriveId ? { ...item, status: 'Cancelled' } : item
+      ));
+      let customerEmailSent = false;
+      let showroomEmailSent = false;
+      try {
+        await sendCustomerEmailNotification({
+          recipientName: appointment.fullName,
+          recipientEmail: appointment.email,
+          subject: `Test-drive booking cancelled: ${appointment.carName}`,
+          message: [
+            'Your test-drive booking has been cancelled as requested.',
+            '',
+            `Booking reference: ${appointment.id}`,
+            `Vehicle: ${appointment.carName}`,
+            `Appointment date: ${appointment.preferredDate}`,
+            `Appointment time: ${appointment.preferredTime}`,
+          ].join('\n'),
+        });
+        customerEmailSent = true;
+      } catch (notificationError) {
+        console.error('Test-drive cancellation was saved, but the customer email failed:', notificationError);
+      }
+      try {
+        await sendAdminEmailNotification({
+          senderName: 'Auto Spot Hub',
+          replyTo: appointment.email,
+          subject: `Customer cancelled test drive: ${appointment.carName}`,
+          message: [
+            'A customer cancelled a test-drive booking on Auto Spot Hub.',
+            '',
+            `Booking reference: ${appointment.id}`,
+            `Customer: ${appointment.fullName}`,
+            `Customer email: ${appointment.email}`,
+            `Phone: ${appointment.phone}`,
+            `Vehicle: ${appointment.carName}`,
+            `Appointment date: ${appointment.preferredDate}`,
+            `Appointment time: ${appointment.preferredTime}`,
+          ].join('\n'),
+        });
+        showroomEmailSent = true;
+      } catch (notificationError) {
+        console.error('Test-drive cancellation was saved, but the showroom alert failed:', notificationError);
+      }
+      showToast(customerEmailSent && showroomEmailSent
+        ? 'Test-drive cancelled. Customer confirmation and showroom alert were accepted by EmailJS.'
+        : customerEmailSent
+          ? 'Test-drive cancelled and customer email accepted, but the showroom alert failed.'
+          : showroomEmailSent
+            ? 'Test-drive cancelled and showroom alert accepted, but customer email failed.'
+            : 'Test-drive cancelled, but both email notifications failed. Check EmailJS Email History.');
+    } catch (error) {
+      console.error('Unable to cancel test-drive booking:', error);
+      const code = error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+      if (code === 'permission-denied') {
+        throw new Error('Your booking is saved, but the current account permissions do not yet allow customer cancellations. The updated booking rules must be published first.');
+      }
+      if (code === 'not-found') {
+        throw new Error('We could not find this booking record. Refresh your bookings and try again.');
+      }
+      throw new Error('We could not cancel this booking. Please refresh your bookings and try again.');
+    }
+  };
+
+  // Customers may cancel their own orders only while the order is Confirmed.
+  // Firestore rules enforce the same restriction independently of this UI check.
+  const handleCancelOrder = async (orderId: string): Promise<void> => {
+    if (!currentUser) {
+      throw new Error('Please sign in again to manage this order.');
+    }
+
+    const order = orders.find((item) => item.id === orderId);
+    if (!order || order.userId !== currentUser.uid) {
+      throw new Error('This order could not be found in your account.');
+    }
+    if (order.status !== 'Confirmed') {
+      throw new Error('Only confirmed orders can be cancelled. Please contact our team for assistance with an order already being prepared or shipped.');
+    }
+
+    try {
+      await cancelOrderForCustomer(orderId);
+      setOrders((previous) => previous.map((item) =>
+        item.id === orderId ? { ...item, status: 'Cancelled' } : item
+      ));
+      let customerEmailSent = false;
+      let showroomEmailSent = false;
+      try {
+        await sendCustomerEmailNotification({
+          recipientName: order.address.fullName,
+          recipientEmail: order.address.email,
+          subject: `Order cancelled: ${order.id}`,
+          message: [
+            'Your order has been cancelled successfully.',
+            '',
+            `Order reference: ${order.id}`,
+            `Tracking reference: ${order.trackingNumber}`,
+            `Order date: ${order.date}`,
+          ].join('\n'),
+        });
+        customerEmailSent = true;
+      } catch (notificationError) {
+        console.error('Order cancellation was saved, but the customer email failed:', notificationError);
+      }
+      try {
+        await sendAdminEmailNotification({
+          senderName: 'Auto Spot Hub',
+          replyTo: order.address.email,
+          subject: `Customer cancelled order: ${order.id}`,
+          message: [
+            'A customer cancelled an order on Auto Spot Hub.',
+            '',
+            `Order reference: ${order.id}`,
+            `Tracking reference: ${order.trackingNumber}`,
+            `Customer: ${order.address.fullName}`,
+            `Customer email: ${order.address.email}`,
+            `Order date: ${order.date}`,
+            `Order total: ${formatCurrency(order.taxBreakdown.grandTotal)}`,
+          ].join('\n'),
+        });
+        showroomEmailSent = true;
+      } catch (notificationError) {
+        console.error('Order cancellation was saved, but the showroom alert failed:', notificationError);
+      }
+      showToast(customerEmailSent && showroomEmailSent
+        ? 'Order cancelled. Customer confirmation and showroom alert were accepted by EmailJS.'
+        : customerEmailSent
+          ? 'Order cancelled and customer email accepted, but the showroom alert failed.'
+          : showroomEmailSent
+            ? 'Order cancelled and showroom alert accepted, but customer email failed.'
+            : 'Order cancelled, but both email notifications failed. Check EmailJS Email History.');
+    } catch (error) {
+      console.error('Unable to cancel customer order:', error);
+      const code = error && typeof error === 'object' && 'code' in error
+        ? String((error as { code?: unknown }).code)
+        : '';
+      if (code === 'permission-denied') {
+        throw new Error('The current account permissions do not yet allow customer order cancellations. The updated order rules must be published first.');
+      }
+      if (code === 'not-found') {
+        throw new Error('We could not find this order record. Refresh your orders and try again.');
+      }
+      throw new Error('We could not cancel this order. Please refresh your orders and try again.');
     }
   };
 
@@ -401,6 +663,78 @@ export default function App() {
       setOrders((prev) => [newOrder, ...prev]);
       setCartItems([]);
       setCompletedOrderModal(newOrder);
+
+      // Send customer confirmation and an internal showroom alert only after
+      // Firestore accepts the order. Email failure never rolls back the order.
+      const orderMessage = [
+        'Thank you for choosing Auto Spot Hub. We have received your order.',
+        '',
+        `Order reference: ${newOrder.id}`,
+        `Tracking reference: ${newOrder.trackingNumber}`,
+        `Order date: ${newOrder.date}`,
+        `Order status: ${newOrder.status}`,
+        '',
+        'Vehicles:',
+        ...newOrder.items.map((item) => `- ${item.car.make} ${item.car.model} — ${formatCurrency(item.car.price)}${item.selectedColor ? ` (Colour: ${item.selectedColor})` : ''}`),
+        '',
+        `Order total (including displayed taxes and charges): ${formatCurrency(newOrder.taxBreakdown.grandTotal)}`,
+        `Payment method selected: ${newOrder.paymentMethod}`,
+        `Estimated delivery date: ${newOrder.estimatedDeliveryDate}`,
+        '',
+        'Delivery address:',
+        address.fullName,
+        address.address,
+        `${address.city}, ${address.state} - ${address.pincode}`,
+      ].join('\n');
+      let customerEmailSent = false;
+      let showroomEmailSent = false;
+      try {
+        await sendCustomerEmailNotification({
+          recipientName: address.fullName,
+          recipientEmail: address.email,
+          subject: `Order confirmation: ${newOrder.id}`,
+          message: orderMessage,
+        });
+        customerEmailSent = true;
+      } catch (notificationError) {
+        console.error('Order was saved, but its customer confirmation email failed:', notificationError);
+      }
+      try {
+        await sendAdminEmailNotification({
+          senderName: 'Auto Spot Hub',
+          replyTo: address.email,
+          subject: `New car order received: ${newOrder.id}`,
+          message: [
+            'A new car order has been placed on Auto Spot Hub.',
+            '',
+            `Order reference: ${newOrder.id}`,
+            `Tracking reference: ${newOrder.trackingNumber}`,
+            `Customer: ${address.fullName}`,
+            `Customer email: ${address.email}`,
+            `Customer phone: ${address.phone}`,
+            '',
+            ...newOrder.items.map((item) => `Vehicle: ${item.car.make} ${item.car.model} — ${formatCurrency(item.car.price)}${item.selectedColor ? ` (Colour: ${item.selectedColor})` : ''}`),
+            '',
+            `Order total: ${formatCurrency(newOrder.taxBreakdown.grandTotal)}`,
+            `Payment method selected: ${newOrder.paymentMethod}`,
+            `Estimated delivery date: ${newOrder.estimatedDeliveryDate}`,
+            '',
+            'Delivery address:',
+            address.address,
+            `${address.city}, ${address.state} - ${address.pincode}`,
+          ].join('\n'),
+        });
+        showroomEmailSent = true;
+      } catch (notificationError) {
+        console.error('Order was saved, but the showroom order alert failed:', notificationError);
+      }
+      showToast(customerEmailSent && showroomEmailSent
+        ? `Order placed. Customer confirmation and showroom alert were accepted by EmailJS.`
+        : customerEmailSent
+          ? `Order placed and customer email accepted, but the showroom alert failed.`
+          : showroomEmailSent
+            ? `Order placed and showroom alert accepted, but the customer email failed.`
+            : 'Order placed, but both email notifications failed. Check EmailJS settings and Email History.');
     } catch {
       showToast('Unable to place your order. Please try again.');
     }
@@ -420,6 +754,8 @@ export default function App() {
     setIsAdmin(false);
     setOrders([]);
     setTestDrives([]);
+    setCartItems([]);
+    setCartDrawerOpen(false);
     setUserProfile({
       uid: '',
       name: 'Luxury Collector',
@@ -429,9 +765,9 @@ export default function App() {
       city: '',
       pincode: '',
       avatarUrl: '',
-      carsViewedCount: 12,
+      carsViewedCount: 0,
     });
-    showToast('Signed out of Firebase account.');
+    showToast('You have been signed out.');
   };
 
   const featuredCarsList = cars.filter((c) => c.featured);
@@ -451,10 +787,17 @@ export default function App() {
       <Header
         activeTab={activeTab}
         setActiveTab={navigateToTab}
-        cartCount={cartItems.length}
+        cartCount={currentUser ? cartItems.length : 0}
         isAdmin={isAdmin}
-        onOpenCart={() => setCartDrawerOpen(true)}
-        onOpenTestDrive={() => setTestDriveModalOpen(true)}
+        onOpenCart={() => {
+          if (!currentUser) {
+            setAuthModalOpen(true);
+            showToast('Please sign in to view and use your cart.');
+            return;
+          }
+          setCartDrawerOpen(true);
+        }}
+        onOpenTestDrive={() => openTestDrive()}
         searchQuery={searchQuery}
         setSearchQuery={setSearchQuery}
         currentUser={currentUser}
@@ -464,6 +807,13 @@ export default function App() {
 
       {/* MAIN CONTENT AREA DEPENDING ON ACTIVE TAB */}
       <main className="flex-1 pt-16 sm:pt-20">
+        <Suspense
+          fallback={
+            <div className="mx-auto flex min-h-[35vh] max-w-7xl items-center justify-center px-4 text-sm font-medium text-slate-400" role="status" aria-live="polite">
+              Loading Auto Spot Hub...
+            </div>
+          }
+        >
         {activeTab !== 'home' && (
           <PageNavigation
             title={
@@ -489,7 +839,7 @@ export default function App() {
             <HeroBanner
               featuredCars={featuredCarsList.length > 0 ? featuredCarsList : cars.slice(0, 5)}
               onSelectCar={(car) => setSelectedCarForModal(car)}
-              onBookTestDrive={() => setTestDriveModalOpen(true)}
+              onBookTestDrive={() => openTestDrive()}
               onExploreClick={() => navigateToTab('cars')}
             />
 
@@ -562,7 +912,7 @@ export default function App() {
               try {
                 await updateUserProfileDoc(currentUser.uid, updated);
                 setUserProfile(updated);
-                showToast('Profile details updated in Firestore!');
+                showToast('Your account details have been updated.');
               } catch (error) {
                 console.error('Unable to save profile details:', error);
                 showToast('Unable to save profile details. Please try again.');
@@ -574,6 +924,8 @@ export default function App() {
             currentUser={currentUser}
             onOpenAuthModal={() => setAuthModalOpen(true)}
             onLogout={handleLogout}
+            onCancelTestDrive={handleCancelTestDrive}
+            onCancelOrder={handleCancelOrder}
           />
         )}
 
@@ -603,57 +955,63 @@ export default function App() {
             }}
           />
         )}
-
+        </Suspense>
       </main>
 
       {/* FOOTER */}
       <Footer setActiveTab={navigateToTab} />
 
-      {/* MODAL 1: CAR DETAIL MODAL */}
-      <CarDetailModal
-        car={selectedCarForModal}
-        onClose={() => setSelectedCarForModal(null)}
-        onAddToCart={handleAddToCart}
-        onBookTestDrive={(car) => {
-          setSelectedCarForTestDrive(car);
-          setTestDriveModalOpen(true);
-        }}
-        isInCart={selectedCarForModal ? cartItems.some((i) => i.car.id === selectedCarForModal.id) : false}
-        onAddReview={handleAddCarReview}
-      />
+      {/* Lazy-loaded overlays: their code is fetched only when opened. */}
+      <Suspense fallback={null}>
+        {selectedCarForModal && (
+          <CarDetailModal
+            car={selectedCarForModal}
+            onClose={() => setSelectedCarForModal(null)}
+            onAddToCart={handleAddToCart}
+            onBookTestDrive={(car) => {
+              openTestDrive(car);
+            }}
+            isInCart={cartItems.some((i) => i.car.id === selectedCarForModal.id)}
+            onAddReview={handleAddCarReview}
+          />
+        )}
 
-      {/* MODAL 2: SHOPPING CART DRAWER */}
-      <CartDrawer
-        isOpen={cartDrawerOpen}
-        onClose={() => setCartDrawerOpen(false)}
-        cartItems={cartItems}
-        onRemoveItem={handleRemoveFromCart}
-        onProceedToCheckout={() => navigateToTab('checkout')}
-      />
+        {cartDrawerOpen && (
+          <CartDrawer
+            isOpen={cartDrawerOpen}
+            onClose={() => setCartDrawerOpen(false)}
+            cartItems={cartItems}
+            onRemoveItem={handleRemoveFromCart}
+            onProceedToCheckout={() => navigateToTab('checkout')}
+          />
+        )}
 
-      {/* MODAL 3: TEST DRIVE BOOKING MODAL */}
-      <TestDriveModal
-        isOpen={testDriveModalOpen}
-        onClose={() => setTestDriveModalOpen(false)}
-        cars={cars}
-        selectedCarInitial={selectedCarForTestDrive}
-        onBookTestDrive={handleBookTestDrive}
-      />
+        {testDriveModalOpen && (
+          <TestDriveModal
+            isOpen={testDriveModalOpen}
+            onClose={() => setTestDriveModalOpen(false)}
+            cars={cars}
+            selectedCarInitial={selectedCarForTestDrive}
+            onBookTestDrive={handleBookTestDrive}
+          />
+        )}
 
-      {/* MODAL 4: ORDER CONFIRMATION & PDF RECEIPT */}
-      <OrderConfirmationModal
-        order={completedOrderModal}
-        onClose={() => setCompletedOrderModal(null)}
-        onNavigateHome={() => navigateToTab('home')}
-        onNavigateProfile={() => navigateToTab('profile')}
-      />
+        {completedOrderModal && (
+          <OrderConfirmationModal
+            order={completedOrderModal}
+            onClose={() => setCompletedOrderModal(null)}
+            onNavigateHome={() => navigateToTab('home')}
+            onNavigateProfile={() => navigateToTab('profile')}
+          />
+        )}
 
-      {/* MODAL 5: FIREBASE AUTHENTICATION MODAL */}
-      <AuthModal
-        isOpen={authModalOpen}
-        onClose={() => setAuthModalOpen(false)}
-      />
-
+        {authModalOpen && (
+          <AuthModal
+            isOpen={authModalOpen}
+            onClose={() => setAuthModalOpen(false)}
+          />
+        )}
+      </Suspense>
     </div>
   );
 }

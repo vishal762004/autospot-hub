@@ -5,7 +5,7 @@
  */
 
 import React, { useEffect, useState } from 'react';
-import { X, Mail, Lock, User, Phone, LogIn, UserPlus, AlertCircle, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { X, Mail, Lock, User, Phone, LogIn, UserPlus, AlertCircle, CheckCircle2 } from 'lucide-react';
 import {
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
@@ -14,6 +14,8 @@ import {
 } from 'firebase/auth';
 import { auth, loginWithGoogle, syncUserProfileDoc } from '../lib/firebase';
 import { Logo } from './Logo';
+import { useBodyScrollLock } from '../utils/bodyScrollLock';
+import { normalizeMobileNumber, isValidEmailAddress, isValidFullName, isValidMobileNumber } from '../utils/inputValidation';
 
 interface AuthModalProps {
   isOpen: boolean;
@@ -39,13 +41,17 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [error, setError] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
 
+  useBodyScrollLock(isOpen);
+
   useEffect(() => {
     if (!isOpen) return;
     const handleEscape = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleEscape);
-    return () => window.removeEventListener('keydown', handleEscape);
+    return () => {
+      window.removeEventListener('keydown', handleEscape);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -74,13 +80,19 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           onClose();
         }, 1000);
       } else if (mode === 'signup') {
-        if (!name.trim()) {
-          throw new Error('Please enter your full name.');
+        if (!isValidFullName(name)) {
+          throw new Error('Enter your full legal name using letters and normal name punctuation only.');
+        }
+        if (!isValidEmailAddress(email)) {
+          throw new Error('Enter a valid email address.');
+        }
+        if (phone.trim() && !isValidMobileNumber(phone)) {
+          throw new Error('Enter a valid 10-digit mobile number using digits only.');
         }
         const userCred = await createUserWithEmailAndPassword(auth, email, password);
         await updateProfile(userCred.user, { displayName: name });
         await syncUserProfileDoc(userCred.user, { name, phone });
-        setSuccessMsg('Account created successfully! Welcome to Auto Spot Hub VIP.');
+        setSuccessMsg('Your account has been created. Welcome to Auto Spot Hub.');
         setTimeout(() => {
           onClose();
         }, 1200);
@@ -132,33 +144,42 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div className="relative w-full max-w-md bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 shadow-2xl text-white space-y-6">
-        
-        {/* CLOSE BUTTON */}
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 p-2 rounded-full bg-slate-800 text-slate-400 hover:text-white hover:bg-slate-700 transition-colors"
-        >
-          <X className="w-5 h-5" />
-        </button>
-
-        {/* LOGO & TITLE */}
-        <div className="text-center space-y-2">
+      <section
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="auth-modal-title"
+        className="relative flex max-h-[calc(100dvh-2rem)] w-full max-w-md flex-col overflow-hidden rounded-3xl border border-slate-700 bg-slate-900 text-white shadow-2xl sm:max-h-[min(820px,calc(100dvh-3rem))]"
+        onMouseDown={(event) => event.stopPropagation()}
+      >
+        {/* Fixed header: the close control never scrolls out of view. */}
+        <header className="relative shrink-0 border-b border-slate-800 px-6 pb-5 pt-7 sm:px-8">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close sign in dialog"
+            className="absolute right-4 top-4 z-10 inline-flex h-10 w-10 items-center justify-center rounded-full border border-slate-700 bg-slate-800 text-slate-300 shadow-lg transition-colors hover:bg-slate-700 hover:text-white focus:outline-none focus:ring-2 focus:ring-amber-400"
+          >
+            <X className="h-5 w-5" />
+          </button>
+          <div className="space-y-2 text-center">
           <div className="flex justify-center">
             <Logo size="sm" showSubtitle={false} />
           </div>
-          <h2 className="text-xl font-bold bg-gradient-to-r from-amber-200 via-white to-amber-400 bg-clip-text text-transparent">
+          <h2 id="auth-modal-title" className="px-8 text-xl font-bold bg-gradient-to-r from-amber-200 via-white to-amber-400 bg-clip-text text-transparent">
             {mode === 'signin' && 'Sign In to Auto Spot Hub'}
-            {mode === 'signup' && 'Create VIP Member Account'}
+            {mode === 'signup' && 'Create Your Account'}
             {mode === 'forgot' && 'Reset Your Password'}
           </h2>
           <p className="text-xs text-slate-400">
-            {mode === 'signin' && 'Access your showroom wishlist, orders, and VIP test drives'}
+            {mode === 'signin' && 'Access your saved vehicles, orders, and test-drive bookings'}
             {mode === 'signup' && 'Unlock instant test drive bookings & personalized car recommendations'}
             {mode === 'forgot' && 'Enter your registered email to receive a password reset link'}
           </p>
-        </div>
+          </div>
+        </header>
 
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-6 py-5 sm:px-8 sm:py-6 [scrollbar-width:thin] [scrollbar-color:#475569_transparent]">
+          <div className="space-y-6">
         {/* NOTIFICATIONS */}
         {error && (
           <div className="p-3 bg-rose-500/10 border border-rose-500/30 text-rose-400 text-xs rounded-xl flex items-start gap-2">
@@ -180,11 +201,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           {mode === 'signup' && (
             <>
               <div>
-                <label className="block text-xs text-slate-400 font-medium mb-1">Full Name</label>
+                <label className="block text-xs text-slate-400 font-medium mb-1">Full legal name</label>
                 <div className="relative">
                   <User className="w-4 h-4 text-slate-500 absolute left-3 top-3.5" />
                   <input
                     type="text"
+                    autoComplete="name"
+                    maxLength={100}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. Rahul Sharma"
@@ -195,14 +218,18 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               </div>
 
               <div>
-                <label className="block text-xs text-slate-400 font-medium mb-1">Phone Number</label>
+                <label className="block text-xs text-slate-400 font-medium mb-1">Mobile Number (10 digits, optional)</label>
                 <div className="relative">
                   <Phone className="w-4 h-4 text-slate-500 absolute left-3 top-3.5" />
                   <input
                     type="tel"
+                    inputMode="numeric"
+                    autoComplete="tel-national"
+                    pattern="[6-9][0-9]{9}"
+                    maxLength={16}
                     value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 9876543210"
+                    onChange={(e) => setPhone(normalizeMobileNumber(e.target.value))}
+                    placeholder="10-digit mobile number"
                     className="w-full bg-slate-950 border border-slate-800 text-white pl-9 pr-3 py-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-400"
                   />
                 </div>
@@ -218,7 +245,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 type="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
-                placeholder="vip@autospothub.com"
+                placeholder="you@example.com"
                 required
                 className="w-full bg-slate-950 border border-slate-800 text-white pl-9 pr-3 py-2.5 rounded-xl text-xs focus:outline-none focus:border-amber-400"
               />
@@ -263,12 +290,12 @@ export const AuthModal: React.FC<AuthModalProps> = ({
             ) : mode === 'signin' ? (
               <>
                 <LogIn className="w-4 h-4" />
-                <span>Sign In with Firebase</span>
+                <span>Sign In</span>
               </>
             ) : mode === 'signup' ? (
               <>
                 <UserPlus className="w-4 h-4" />
-                <span>Register Firebase Account</span>
+                <span>Create Account</span>
               </>
             ) : (
               <span>Send Password Reset Email</span>
@@ -320,7 +347,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         <div className="text-center text-xs text-slate-400 pt-2 border-t border-slate-800/80">
           {mode === 'signin' && (
             <p>
-              Don't have a VIP account?{' '}
+              New to Auto Spot Hub?{' '}
               <button
                 type="button"
                 onClick={() => handleModeSwitch('signup')}
@@ -355,13 +382,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           )}
         </div>
 
-        {/* SECURITY ACCREDITATION FOOTER */}
-        <div className="flex items-center justify-center gap-1.5 text-[10px] text-slate-500 pt-1">
-          <ShieldCheck className="w-3.5 h-3.5 text-amber-500" />
-          <span>Secured by Firebase Firestore & Authentication</span>
+          </div>
         </div>
-
-      </div>
+      </section>
     </div>
   );
 };

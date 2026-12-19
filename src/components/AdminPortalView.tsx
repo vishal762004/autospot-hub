@@ -1,7 +1,8 @@
+
 /**
  * @file AdminPortalView.tsx
- * @description Owner & Administrator Dashboard for tracking all user logins, registered user accounts,
- * customer purchase orders, VIP test drives, and activity logs in Firebase Firestore.
+ * @description Owner & Administrator Dashboard for customer accounts,
+ * purchase orders, test-drive bookings, and available sign-in activity.
  */
 
 import React, { useState, useEffect } from 'react';
@@ -36,6 +37,7 @@ import {
 } from '../lib/firebase';
 import { Order, TestDriveAppointment } from '../types';
 import { formatCurrency } from '../utils/taxCalculator';
+import { sendCustomerEmailNotification } from '../utils/emailNotifications';
 import { SmartCarImage } from './SmartCarImage';
 
 interface UserRecord {
@@ -96,7 +98,7 @@ export const AdminPortalView: React.FC = () => {
       setTestDrivesList(testDrives);
     } catch (err) {
       console.error('Error loading admin portal data:', err);
-      setLoadError('Unable to load administrator data. Check your admin claim and Firestore rules.');
+      setLoadError('Unable to load the dashboard right now. Please refresh and try again.');
     } finally {
       setLoading(false);
     }
@@ -106,27 +108,75 @@ export const AdminPortalView: React.FC = () => {
     loadDashboardData();
   }, []);
 
-  // Update Order Status
+  // Update Order Status, then email the customer without rolling back a saved status if email delivery fails.
   const handleUpdateOrderStatus = async (orderId: string, newStatus: Order['status']) => {
+    const order = ordersList.find((item) => item.id === orderId);
+    if (!order || order.status === newStatus) return;
+
     try {
       await updateOrderStatusInFirestore(orderId, newStatus);
       setOrdersList((prev) =>
         prev.map((o) => (o.id === orderId ? { ...o, status: newStatus } : o))
       );
-      showToast(`Order #${orderId} status updated to '${newStatus}'.`);
+
+      try {
+        await sendCustomerEmailNotification({
+          recipientName: order.address.fullName,
+          recipientEmail: order.address.email,
+          subject: `Order status update: ${order.id}`,
+          message: [
+            `The status of your Auto Spot Hub order has changed to: ${newStatus}.`,
+            '',
+            `Order reference: ${order.id}`,
+            `Tracking reference: ${order.trackingNumber}`,
+            `Order date: ${order.date}`,
+            `Estimated delivery date: ${order.estimatedDeliveryDate}`,
+          ].join('\n'),
+        });
+        showToast(`Order #${orderId} updated. Customer email accepted by EmailJS.`);
+      } catch (notificationError) {
+        console.error('Order status was updated, but the customer email failed:', notificationError);
+        showToast(`Order #${orderId} status updated, but the customer email could not be sent.`);
+      }
     } catch {
       showToast('Unable to update the order status.');
     }
   };
 
-  // Update Test Drive Status
-  const handleUpdateTestDriveStatus = async (tdId: string, newStatus: string) => {
+  // Update Test Drive Status and email the customer after the Firestore update succeeds.
+  const handleUpdateTestDriveStatus = async (tdId: string, newStatus: TestDriveAppointment['status']) => {
+    const appointment = testDrivesList.find((item) => item.id === tdId);
+    if (!appointment || appointment.status === newStatus) return;
+
     try {
       await updateTestDriveStatusInFirestore(tdId, newStatus);
       setTestDrivesList((prev) =>
-        prev.map((td) => (td.id === tdId ? { ...td, status: newStatus as TestDriveAppointment['status'] } : td))
+        prev.map((td) => (td.id === tdId ? { ...td, status: newStatus } : td))
       );
-      showToast(`Test Drive #${tdId} status updated to '${newStatus}'.`);
+
+      try {
+        await sendCustomerEmailNotification({
+          recipientName: appointment.fullName,
+          recipientEmail: appointment.email,
+          subject: `Test-drive status update: ${appointment.carName}`,
+          message: [
+            `The status of your test-drive booking has changed to: ${newStatus}.`,
+            '',
+            `Booking reference: ${appointment.id}`,
+            `Vehicle: ${appointment.carName}`,
+            `Appointment date: ${appointment.preferredDate}`,
+            `Appointment time: ${appointment.preferredTime}`,
+            `Location: ${appointment.address}`,
+            ...(newStatus === 'Scheduled'
+              ? ['Our team will contact you to confirm appointment availability.']
+              : []),
+          ].join('\n'),
+        });
+        showToast(`Test Drive #${tdId} updated. Customer email accepted by EmailJS.`);
+      } catch (notificationError) {
+        console.error('Test-drive status was updated, but the customer email failed:', notificationError);
+        showToast(`Test Drive #${tdId} status updated, but the customer email could not be sent.`);
+      }
     } catch {
       showToast('Unable to update the test-drive status.');
     }
@@ -175,7 +225,7 @@ export const AdminPortalView: React.FC = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 text-white space-y-8 animate-fadeIn">
-      
+
       {/* TOAST FEEDBACK */}
       {toastMsg && (
         <div className="fixed bottom-6 right-6 z-50 bg-slate-900 border border-amber-500/50 text-amber-300 px-4 py-3 rounded-2xl shadow-2xl flex items-center gap-2 animate-bounce">
@@ -196,18 +246,19 @@ export const AdminPortalView: React.FC = () => {
           <div className="flex items-center gap-2">
             <span className="p-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-slate-950 font-black flex items-center gap-1 shadow-lg shadow-amber-500/20 text-xs uppercase tracking-wider">
               <Crown className="w-4 h-4" />
-              Owner Control Center
+              Dealership Management
             </span>
             <span className="text-[10px] text-emerald-400 font-bold bg-emerald-500/10 border border-emerald-500/30 px-2.5 py-1 rounded-full flex items-center gap-1">
               <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-              Live Firestore Sync
+              Live Updates
             </span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-black bg-gradient-to-r from-amber-200 via-white to-amber-400 bg-clip-text text-transparent">
-            User Login & Website Data Tracker
+            Customer & Booking Overview
           </h1>
           <p className="text-xs text-slate-400">
-            Real-time tracking of all client logins, account registrations, vehicle purchase orders, and test drives.
+            Manage customer accounts, order records, and test-drive requests.
+            Sign-in history is available only when a trusted audit backend is configured.
           </p>
         </div>
 
@@ -218,14 +269,14 @@ export const AdminPortalView: React.FC = () => {
             className="px-4 py-2.5 bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 font-semibold rounded-2xl text-xs transition-all flex items-center gap-2 cursor-pointer disabled:opacity-50"
           >
             <RefreshCw className={`w-4 h-4 text-amber-400 ${loading ? 'animate-spin' : ''}`} />
-            <span>Refresh Firestore Data</span>
+            <span>Refresh Dashboard</span>
           </button>
         </div>
       </div>
 
       {/* STATS OVERVIEW CARDS */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
-        
+
         {/* Card 1: Registered Users */}
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-2 relative overflow-hidden group hover:border-amber-500/50 transition-all shadow-xl">
           <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 rounded-full blur-2xl group-hover:bg-amber-500/10 transition-all" />
@@ -238,7 +289,7 @@ export const AdminPortalView: React.FC = () => {
           <div className="text-3xl font-black text-white">{usersList.length}</div>
           <p className="text-[11px] text-emerald-400 flex items-center gap-1 font-medium">
             <TrendingUp className="w-3.5 h-3.5" />
-            <span>Total user profiles stored in Firestore</span>
+            <span>Customer accounts in the system</span>
           </p>
         </div>
 
@@ -246,7 +297,7 @@ export const AdminPortalView: React.FC = () => {
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-2 relative overflow-hidden group hover:border-amber-500/50 transition-all shadow-xl">
           <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 rounded-full blur-2xl group-hover:bg-amber-500/10 transition-all" />
           <div className="flex justify-between items-center text-slate-400">
-            <span className="text-xs font-semibold uppercase tracking-wider">Recorded Logins</span>
+            <span className="text-xs font-semibold uppercase tracking-wider">Available Login Records</span>
             <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-amber-400">
               <LogIn className="w-5 h-5" />
             </div>
@@ -254,7 +305,7 @@ export const AdminPortalView: React.FC = () => {
           <div className="text-3xl font-black text-white">{loginLogs.length}</div>
           <p className="text-[11px] text-slate-400 flex items-center gap-1 font-medium">
             <Clock className="w-3.5 h-3.5 text-amber-400" />
-            <span>Auth events tracked timestamped</span>
+            <span>Available sign-in audit records</span>
           </p>
         </div>
 
@@ -262,31 +313,31 @@ export const AdminPortalView: React.FC = () => {
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-2 relative overflow-hidden group hover:border-amber-500/50 transition-all shadow-xl">
           <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 rounded-full blur-2xl group-hover:bg-amber-500/10 transition-all" />
           <div className="flex justify-between items-center text-slate-400">
-            <span className="text-xs font-semibold uppercase tracking-wider">Total Sales Revenue</span>
+            <span className="text-xs font-semibold uppercase tracking-wider">Total Order Value</span>
             <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-amber-400">
               <ShoppingBag className="w-5 h-5" />
             </div>
           </div>
           <div className="text-2xl sm:text-3xl font-black text-amber-400">
-            {formatCurrency(totalSalesRevenue || 450000000)}
+            {formatCurrency(totalSalesRevenue)}
           </div>
           <p className="text-[11px] text-slate-400 font-medium">
-            {ordersList.length} total completed/pending vehicle orders
+            Value of {ordersList.length} customer orders
           </p>
         </div>
 
-        {/* Card 4: VIP Test Drives */}
+        {/* Card 4: Test Drive Bookings */}
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-5 space-y-2 relative overflow-hidden group hover:border-amber-500/50 transition-all shadow-xl">
           <div className="absolute top-0 right-0 w-24 h-24 bg-amber-500/5 rounded-full blur-2xl group-hover:bg-amber-500/10 transition-all" />
           <div className="flex justify-between items-center text-slate-400">
-            <span className="text-xs font-semibold uppercase tracking-wider">VIP Test Drives</span>
+            <span className="text-xs font-semibold uppercase tracking-wider">Test Drive Bookings</span>
             <div className="p-2.5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-amber-400">
               <Calendar className="w-5 h-5" />
             </div>
           </div>
           <div className="text-3xl font-black text-white">{testDrivesList.length}</div>
           <p className="text-[11px] text-slate-400 font-medium">
-            Booked for luxury doorstep handovers
+            Customer test-drive requests
           </p>
         </div>
 
@@ -294,7 +345,7 @@ export const AdminPortalView: React.FC = () => {
 
       {/* TAB NAVIGATION & SEARCH BAR */}
       <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-xl">
-        
+
         {/* TABS */}
         <div className="flex flex-wrap items-center gap-2">
           <button
@@ -370,7 +421,7 @@ export const AdminPortalView: React.FC = () => {
                 <span>All Registered User Accounts</span>
               </h3>
               <p className="text-xs text-slate-400">
-                Detailed customer profiles stored in Firebase Firestore collection <code className="text-amber-300">users</code>
+                Customer profile details <code className="text-amber-300">users</code>
               </p>
             </div>
 
@@ -386,7 +437,7 @@ export const AdminPortalView: React.FC = () => {
           {loading ? (
             <div className="py-12 text-center text-slate-400 text-xs flex flex-col items-center gap-2">
               <span className="w-6 h-6 border-2 border-amber-400 border-t-transparent rounded-full animate-spin" />
-              <span>Fetching user records from Firestore...</span>
+              <span>Loading customer accounts...</span>
             </div>
           ) : filteredUsers.length === 0 ? (
             <div className="py-12 text-center text-slate-500 text-xs">
@@ -401,7 +452,7 @@ export const AdminPortalView: React.FC = () => {
                     <th className="py-3 px-4">Contact & Location</th>
                     <th className="py-3 px-4">Last Login</th>
                     <th className="py-3 px-4">Logins Count</th>
-                    <th className="py-3 px-4">Firebase UID</th>
+                    <th className="py-3 px-4">Account Reference</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-800/60">
@@ -452,10 +503,12 @@ export const AdminPortalView: React.FC = () => {
           <div className="border-b border-slate-800 pb-4">
             <h3 className="text-lg font-bold text-white flex items-center gap-2">
               <LogIn className="w-5 h-5 text-amber-400" />
-              <span>Server-Side Login Audit</span>
+              <span>Sign-in Activity</span>
             </h3>
             <p className="text-xs text-slate-400">
-              Production login audit events must be generated by trusted server-side code. This client-only build does not manufacture audit records. <code className="text-amber-300">loginLogs</code>
+              Production login audit records must be generated by trusted server-side code.
+              This client-side application does not create or modify audit records.{' '}
+              <code className="text-amber-300">loginLogs</code>
             </p>
           </div>
 
@@ -466,8 +519,10 @@ export const AdminPortalView: React.FC = () => {
             </div>
           ) : filteredLogins.length === 0 ? (
             <div className="py-12 text-center text-slate-500 text-xs space-y-2">
-              <p>No login activity records logged yet in Firestore.</p>
-              <p className="text-[11px] text-slate-400">Connect Firebase Cloud Functions or another trusted backend before enabling production login auditing.</p>
+              <p>No login activity records are available yet.</p>
+              <p className="text-[11px] text-slate-400">
+                Connect Firebase Cloud Functions or another trusted backend to enable production login auditing.
+              </p>
             </div>
           ) : (
             <div className="overflow-x-auto">
@@ -513,7 +568,7 @@ export const AdminPortalView: React.FC = () => {
           <div className="border-b border-slate-800 pb-4">
             <h3 className="text-lg font-bold text-white flex items-center gap-2">
               <ShoppingBag className="w-5 h-5 text-amber-400" />
-              <span>Customer Vehicle Orders in Firestore</span>
+              <span>Customer Vehicle Orders</span>
             </h3>
             <p className="text-xs text-slate-400">
               Manage purchase status and tracking numbers for all client supercar orders.
@@ -522,7 +577,7 @@ export const AdminPortalView: React.FC = () => {
 
           {ordersList.length === 0 ? (
             <div className="py-12 text-center text-slate-500 text-xs">
-              No orders placed in Firestore yet.
+              No customer orders yet.
             </div>
           ) : (
             <div className="space-y-4">
@@ -548,6 +603,7 @@ export const AdminPortalView: React.FC = () => {
                         <option value="Processing">Processing</option>
                         <option value="Shipped">Shipped</option>
                         <option value="Delivered">Delivered</option>
+                        <option value="Cancelled">Cancelled</option>
                       </select>
                     </div>
                   </div>
@@ -568,7 +624,7 @@ export const AdminPortalView: React.FC = () => {
                   {/* Order Total & Address */}
                   <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs pt-2 border-t border-slate-800/60">
                     <div className="text-slate-400">
-                      Deliver to: <span className="text-white font-semibold">{order.address.fullName}</span> ({order.address.city}) - {order.address.phone}
+                      Deliver to: <span className="text-white font-semibold">{order.address.fullName}</span> ({order.address.city}, {order.address.state} - {order.address.pincode}) - {order.address.phone}
                     </div>
                     <div className="text-amber-400 font-black text-sm">
                       Total Paid: {formatCurrency(order.taxBreakdown.grandTotal)}
@@ -581,13 +637,13 @@ export const AdminPortalView: React.FC = () => {
         </div>
       )}
 
-      {/* TAB CONTENT 4: VIP TEST DRIVES */}
+      {/* TAB CONTENT 4: TEST DRIVE BOOKINGS */}
       {activeTab === 'testdrives' && (
         <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl space-y-4">
           <div className="border-b border-slate-800 pb-4">
             <h3 className="text-lg font-bold text-white flex items-center gap-2">
               <Calendar className="w-5 h-5 text-amber-400" />
-              <span>VIP Test Drive Bookings</span>
+              <span>Test Drive Bookings</span>
             </h3>
             <p className="text-xs text-slate-400">
               Doorstep test drive requests submitted by clients.
@@ -596,7 +652,7 @@ export const AdminPortalView: React.FC = () => {
 
           {testDrivesList.length === 0 ? (
             <div className="py-12 text-center text-slate-500 text-xs">
-              No test drives booked in Firestore yet.
+              No test drives booked yet.
             </div>
           ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -612,7 +668,7 @@ export const AdminPortalView: React.FC = () => {
 
                     <select
                       value={td.status}
-                      onChange={(e) => handleUpdateTestDriveStatus(td.id, e.target.value)}
+                      onChange={(e) => handleUpdateTestDriveStatus(td.id, e.target.value as TestDriveAppointment['status'])}
                       className="bg-slate-900 border border-slate-700 text-emerald-400 font-bold px-2.5 py-1 rounded-xl text-xs cursor-pointer"
                     >
                       <option value="Scheduled">Scheduled</option>

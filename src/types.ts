@@ -76,6 +76,9 @@ export interface AddressDetails {
   city: string;
   state: string;
   pincode: string;
+  /** Postal directory metadata selected after PIN verification. */
+  district?: string;
+  postOffice?: string;
 }
 
 // Represents a completed purchase order stored in history
@@ -91,7 +94,7 @@ export interface Order {
   userId?: string;         // Firebase Auth User UID
   trackingNumber: string;  // Shipment tracking number (e.g. "ASH-TRK-918230")
   date: string;            // Date of purchase
-  status: 'Confirmed' | 'Processing' | 'Shipped' | 'Delivered';
+  status: 'Confirmed' | 'Processing' | 'Shipped' | 'Delivered' | 'Cancelled';
   items: CartItem[];
   address: AddressDetails;
   taxBreakdown: TaxBreakdown;
@@ -111,6 +114,13 @@ export interface TestDriveAppointment {
   phone: string;
   email: string;
   address: string;
+  /** Structured postal details captured from PIN lookup for new appointments. */
+  streetAddress?: string;
+  city?: string;
+  state?: string;
+  district?: string;
+  postOffice?: string;
+  pincode?: string;
   preferredDate: string;
   preferredTime: string;
   status: 'Scheduled' | 'Completed' | 'Cancelled';
@@ -126,6 +136,9 @@ export interface UserProfile {
   address: string;
   city: string;
   pincode: string;
+  state?: string;
+  district?: string;
+  postOffice?: string;
   avatarUrl: string;
   carsViewedCount: number;
   createdAt?: string;

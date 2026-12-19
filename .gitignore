@@ -10,3 +10,10 @@ coverage/
 # Firebase Admin credentials
 service-account*.json
 *-service-account.json
+
+# Temporary local-only EmailJS browser test helpers
+/emailjs-smoke-test.html
+/emailjs-smoke-test.js
+
+# Local Firebase CLI state
+.firebase/

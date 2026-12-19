@@ -17,14 +17,16 @@ The catalogue uses one local image asset per vehicle. Exact duplicate image file
 - Shopping cart
 - Firebase email/password and Google authentication
 - Private user profiles
-- Private customer orders and test-drive bookings
+- Active customer orders and upcoming test drives
+- A combined account History view showing the six most recent cancelled/delivered purchases and cancelled/completed/past-dated test drives
+- Cancelled and completed records are retained in History rather than physically deleted
 - Admin dashboard protected by Firebase Auth custom claims
 - Firestore security rules for user ownership and admin authorization
 - Firebase Hosting configuration for the Vite single-page application
 - Document verification step with privacy-safe checklist status
 - Professional PDF customer order-summary generation
 - Responsive UI with reusable React components
-- Automated tests for pricing calculations and Firestore security rules
+- Automated tests for checkout, test-drive validation, profile editing, reviews, contact email, notifications, pricing, and Firestore security rules
 
 ## Technology
 
@@ -39,7 +41,7 @@ The catalogue uses one local image asset per vehicle. Exact duplicate image file
 - Lucide React
 - Motion
 
-The versions above reflect the package versions targeted by this project as of September 2026. React 19.3 and Vite 8.3 are the targeted stable versions for this revision.
+The dependency ranges and exact resolved versions are maintained in `package.json` and `package-lock.json`. Use `package-lock.json` to keep dependency versions consistent across environments.
 
 ## Important security model
 
@@ -67,7 +69,7 @@ $env:ADMIN_EMAIL="your-admin-email@example.com"
 4. Run:
 
 ```bash
-npm install
+npm ci
 npm run set-admin
 ```
 
@@ -80,7 +82,7 @@ The Firebase Admin SDK is server-side tooling and must not be included in the br
 
 The repository includes Firebase Hosting configuration for the Vite `dist/` output and a single-page-app rewrite. See [`DEPLOYMENT.md`](DEPLOYMENT.md) for the complete checklist, emulator validation, authentication setup, deployment command, and demo limitations. The intended Firebase project is `auto-spot-hub`.
 
-Deploy only after `npm ci` and the complete Firestore Emulator-backed `npm run check` pass. The deployment command publishes Hosting and Firestore rules; it does not deploy Cloud Functions or Storage rules.
+Deploy only after dependencies are installed and the complete Firestore Emulator-backed `npm run check` passes. For UI-only changes, deploy Hosting only. Deploy Firestore rules only when the rules have changed and have been reviewed and tested.
 
 ## Local setup
 
@@ -94,7 +96,7 @@ Prerequisites:
 Install dependencies:
 
 ```bash
-npm install
+npm ci
 ```
 
 Configure the Firebase app configuration used by `src/lib/firebase.ts` and the required environment values for your deployment.
@@ -121,29 +123,7 @@ The displayed taxes and fees are an **illustrative demo pricing model**, not a l
 
 ## Project structure
 
-```text
-src/
-├── components/
-├── data/
-├── lib/
-│   └── firebase.ts
-├── utils/
-│   ├── pdfGenerator.ts
-│   └── taxCalculator.ts
-├── types.ts
-├── App.tsx
-└── main.tsx
-scripts/
-└── set-admin.mjs
-tests/
-├── firestore.rules.test.ts
-└── taxCalculator.test.ts
-firestore.rules
-firebase.json
-.firebaserc
-DEPLOYMENT.md
-vitest.config.ts
-```
+See [`docs/PROJECT-STRUCTURE.md`](docs/PROJECT-STRUCTURE.md) for the complete repository map, where to make common changes, and how the application layers connect.
 
 ## Production roadmap
 
@@ -170,7 +150,7 @@ The showroom search matches brand, model, category, engine, power, transmission,
 
 ## Contact
 
-Project contact: `+91 7657881959` · `itsmevishal76@gmail.com`
+Project contact: `+91 7657881959` · `autospothub.official@gmail.com`
 
 ## Real vehicle photos and local brand logos
 
@@ -179,7 +159,7 @@ Auto Spot Hub does not hotlink vehicle photographs or brand marks during normal 
 Run once after cloning:
 
 ```bash
-npm install
+npm ci
 npm run prepare:assets
 ```
 
@@ -202,7 +182,7 @@ This repository is a **portfolio-grade automotive marketplace demo**, not a live
 - Checkout does not process real money or connect to a payment gateway.
 - Order totals are calculated in the browser for demonstration and are not authoritative for production commerce.
 - Customer reviews are community/demo reviews; purchase verification is intentionally disabled.
-- The contact form is a local demo interaction and does not send email.
+- All website email flows use the EmailJS Gmail service connected to `autospothub.official@gmail.com`: contact enquiries, showroom alerts, customer confirmations, cancellations, and status updates.
 - Uploaded profile avatars should use Firebase Storage in a production deployment.
 - Login/activity audit records require trusted server-side generation for production.
 
@@ -219,8 +199,12 @@ npm ci
 npm run check
 ```
 
-The CI workflow in `.github/workflows/ci.yml` runs the same quality gate on pushes and pull requests.
+The CI workflow in `.github/workflows/ci.yml` runs the same quality gate on pushes and pull requests. Use [`docs/RELEASE-CHECKLIST.md`](docs/RELEASE-CHECKLIST.md) for the safe branch, review, and deployment process.
 
 ### License
 
 Source code is released under the MIT License. Vehicle photographs, brand logos, and other third-party assets may have separate licenses; review `PHOTO-SOURCES.md` and `BRAND-LOGO-SOURCES.md` before redistribution.
+
+## Contact form email setup
+
+To configure contact, showroom, and customer notifications, follow [EMAILJS_SETUP.md](./EMAILJS_SETUP.md) and configure the four required active `VITE_EMAILJS_*` values before building. The legacy service ID is retained only for reference.

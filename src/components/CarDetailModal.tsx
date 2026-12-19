@@ -10,6 +10,7 @@ import { X, ShoppingBag, Calendar, Star, CheckCircle, ShieldCheck, Calculator, M
 import { Car, Review } from '../types';
 import { CarImageGallery } from './CarImageGallery';
 import { formatCurrency, calculateTaxBreakdown } from '../utils/taxCalculator';
+import { useBodyScrollLock } from '../utils/bodyScrollLock';
 
 interface CarDetailModalProps {
   car: Car | null;
@@ -28,6 +29,8 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
   isInCart,
   onAddReview,
 }) => {
+  useBodyScrollLock(true);
+
   const [activeTab, setActiveTab] = useState<'specs' | 'taxes' | 'reviews'>('specs');
   
   // Review form state
@@ -65,7 +68,7 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
         initial={{ opacity: 0, scale: 0.95, y: 20 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 20 }}
-        className="relative w-full max-w-4xl bg-slate-900 border border-slate-800 rounded-3xl overflow-hidden shadow-2xl my-8 text-white max-h-[90vh] flex flex-col"
+        className="relative my-2 flex max-h-[calc(100dvh-1rem)] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-slate-800 bg-slate-900 text-white shadow-2xl sm:my-4 sm:max-h-[calc(100dvh-2rem)]"
       >
         
         {/* STICKY MODAL HEADER */}
@@ -86,7 +89,7 @@ export const CarDetailModal: React.FC<CarDetailModalProps> = ({
         </div>
 
         {/* MODAL BODY SCROLLABLE */}
-        <div className="overflow-y-auto p-4 sm:p-6 space-y-5 sm:space-y-6">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5 sm:space-y-6">
           
           {/* HEADER IMAGE & TITLE */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-start">

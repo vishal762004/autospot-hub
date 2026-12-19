@@ -8,7 +8,7 @@ const manifest = JSON.parse(await fs.readFile(path.join(root, 'scripts', 'real-c
 const outDir = path.join(root, 'public', 'images', 'cars');
 await fs.mkdir(outDir, { recursive: true });
 
-const USER_AGENT = 'AutoSpotHub/1.0 (portfolio asset preparation; contact=itsmevishal76@gmail.com)';
+const USER_AGENT = 'AutoSpotHub/1.0 (portfolio asset preparation; contact=autospothub.official@gmail.com)';
 const WIDTH = 800;
 const MAX_RETRIES = 5;
 const REQUEST_DELAY_MS = 2200;

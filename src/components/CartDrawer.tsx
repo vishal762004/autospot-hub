@@ -10,6 +10,7 @@ import { X, Trash2, ShoppingBag, ArrowRight, ShieldAlert, CheckCircle2 } from 'l
 import { CartItem } from '../types';
 import { formatCurrency, calculateTaxBreakdown } from '../utils/taxCalculator';
 import { SmartCarImage } from './SmartCarImage';
+import { useBodyScrollLock } from '../utils/bodyScrollLock';
 
 interface CartDrawerProps {
   isOpen: boolean;
@@ -26,6 +27,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   onRemoveItem,
   onProceedToCheckout,
 }) => {
+  useBodyScrollLock(isOpen);
+
   if (!isOpen) return null;
 
   const taxBreakdown = calculateTaxBreakdown(cartItems);

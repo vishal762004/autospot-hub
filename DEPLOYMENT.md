@@ -38,6 +38,10 @@ In Authentication → Settings → Authorized domains, verify that the deployed 
 
 The app's browser Firebase configuration is in `firebase-applet-config.json`. Firebase web API keys identify the project; they are not service-account credentials. Never put a service-account JSON file, private key, or Admin SDK credential in the browser bundle or Git repository.
 
+## Contact form email configuration
+
+Before building the site, configure the four active browser EmailJS variables described in [EMAILJS_SETUP.md](./EMAILJS_SETUP.md). The contact form, internal showroom alerts, customer order/test-drive notifications, cancellations, and customer status notifications all use the dedicated EmailJS Gmail service connected as `autospothub.official@gmail.com`. For Firebase Hosting, provide `VITE_EMAILJS_CUSTOMER_SERVICE_ID`, `VITE_EMAILJS_CUSTOMER_REPLY_TO`, `VITE_EMAILJS_TEMPLATE_ID`, and `VITE_EMAILJS_PUBLIC_KEY` in the build environment before `npm run build`. Do not put private keys or Gmail passwords in frontend environment variables.
+
 ## 3. Install and validate locally
 
 From the project root:
@@ -116,7 +120,7 @@ This is a portfolio/demo marketplace, not a production commerce backend:
 - Order data and tax totals are assembled in the browser. Firestore rules check ownership, status, payment-method enum, and arithmetic consistency, but a browser client is not a trusted source of prices or order truth. For real commerce, move pricing, inventory, payment verification, and order creation to trusted server-side code/Cloud Functions.
 - Tax and fee calculations are illustrative and are not a legal/tax calculator.
 - Reviews are stored in browser localStorage in this build; Firestore review rules are not currently connected to that UI. Client-side/local data must not be treated as purchase verification.
-- Contact form submission is a local demo interaction and does not send email.
+- Contact enquiries, showroom alerts, and customer notifications use EmailJS when configured. Set `VITE_EMAILJS_TEMPLATE_ID`, `VITE_EMAILJS_PUBLIC_KEY`, `VITE_EMAILJS_CUSTOMER_SERVICE_ID`, and `VITE_EMAILJS_CUSTOMER_REPLY_TO` in the hosting build environment; configure allowed origins and abuse protection in EmailJS. The legacy `VITE_EMAILJS_SERVICE_ID` is not used by current mail flows.
 - Profile avatars are currently data URLs in Firestore profile documents. Use Firebase Storage with file-size/type validation for a production implementation.
 - Login/activity audit writes are disabled from the client. Use trusted server-side event collection if authoritative audit logs are required.
 - Enable Firebase App Check, monitoring, abuse controls, and appropriate backend validation before handling real customers or transactions.

@@ -1,0 +1,31 @@
+AUTO SPOT HUB - STANDALONE LOCAL PROJECT
+
+NO FILE REPLACEMENT IS REQUIRED.
+
+1. Extract this ZIP. It creates its own folder named auto-spot-hub.
+2. Make sure Node.js 22.12 or newer is installed. Node.js 24 is supported.
+3. Double-click start-auto-spot-hub.bat.
+4. On the first run, the launcher installs the dependencies automatically. Internet access is required for this one-time step.
+5. The local website opens at http://localhost:3000/.
+6. Keep the terminal window open while using the site. Press Ctrl+C in that window to stop it.
+
+ACCOUNT HISTORY
+- Cancelled orders and delivered orders move out of My Orders into History.
+- Cancelled, completed, and past-dated test drives move out of Upcoming into History.
+- History shows only the six most recent records across purchases and test drives.
+- Records are retained for account and support history; they are not permanently deleted when cancelled.
+
+EMAIL CONFIGURATION
+The included .env is configured with the EmailJS browser public key and service IDs supplied for this project. It contains no EmailJS private key, Gmail password, or Firebase service-account credential.
+The .env file is ignored by Git. Do not commit it to GitHub.
+
+EMAIL TEST
+After the local site starts, open:
+http://localhost:3000/emailjs-smoke-test.html
+Use the buttons to send a test alert to the official inbox and a test customer message to an inbox you can check. These are real emails, so click each test button only once when ready.
+
+IMPORTANT
+- This runs the project locally only.
+- It does not deploy Firebase Hosting or publish Firestore rules.
+- Customer order cancellation on the live Firebase project still requires the Firestore rules update to be reviewed and separately approved/published.
+- The app is a demo marketplace; checkout does not process real payments.

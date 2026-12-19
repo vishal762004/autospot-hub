@@ -10,6 +10,8 @@ import { CreditCard, Building2, Smartphone, Lock, ShieldCheck, FileCheck2, Uploa
 import { CartItem, AddressDetails, DocumentVerification, TaxBreakdown } from '../types';
 import { formatCurrency, calculateTaxBreakdown } from '../utils/taxCalculator';
 import { SmartCarImage } from './SmartCarImage';
+import { normalizePinCodeInput, isValidEmailAddress, isValidFullName, isValidMobileNumber, isValidPinCode, isValidStreetAddress, normalizeMobileNumber } from '../utils/inputValidation';
+import { IndianPostalAddressFields, type VerifiedIndianAddress } from './IndianPostalAddressFields';
 
 interface CheckoutViewProps {
   cartItems: CartItem[];
@@ -50,12 +52,15 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
 }) => {
   const [address, setAddress] = useState<AddressDetails>({
     fullName: savedAddress?.fullName || '',
-    phone: savedAddress?.phone || '',
+    phone: normalizeMobileNumber(savedAddress?.phone || ''),
     email: savedAddress?.email || '',
     address: savedAddress?.address || '',
-    city: savedAddress?.city || '',
-    state: savedAddress?.state || '',
-    pincode: savedAddress?.pincode || '',
+    // City/state are intentionally re-verified from the entered PIN at checkout.
+    city: '',
+    state: '',
+    pincode: normalizePinCodeInput(savedAddress?.pincode || ''),
+    district: '',
+    postOffice: '',
   });
 
   const [paymentMethod, setPaymentMethod] = useState<'Credit/Debit Card' | 'Net Banking' | 'UPI'>('Credit/Debit Card');
@@ -69,6 +74,8 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
   const [fileNames, setFileNames] = useState<Partial<Record<DocumentKey, string>>>({});
   const [customerConsent, setCustomerConsent] = useState(false);
   const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<'fullName' | 'phone' | 'email' | 'address' | 'pincode', string>>>({});
+  const [verifiedPincode, setVerifiedPincode] = useState<string | null>(null);
 
   const taxBreakdown: TaxBreakdown = calculateTaxBreakdown(cartItems);
 
@@ -78,12 +85,35 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
     setFormError('');
   };
 
+  const handlePostalAddressChange = (verified: VerifiedIndianAddress | null) => {
+    setAddress((previous) => ({
+      ...previous,
+      city: verified?.city || '',
+      state: verified?.state || '',
+      district: verified?.district || '',
+      postOffice: verified?.postOffice || '',
+    }));
+    setVerifiedPincode(verified?.pincode || null);
+    setFieldErrors((previous) => ({ ...previous, pincode: undefined }));
+  };
+
   const handleSubmitOrder = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
 
-    if (!address.fullName || !address.phone || !address.email || !address.address || !address.city || !address.state || !address.pincode) {
-      setFormError('Please complete all required customer and delivery fields.');
+    const nextErrors: typeof fieldErrors = {};
+    if (!isValidFullName(address.fullName)) nextErrors.fullName = 'Enter your full legal name using letters and normal name punctuation only.';
+    if (!isValidMobileNumber(address.phone)) nextErrors.phone = 'Enter a valid Indian mobile number: 10 digits beginning with 6, 7, 8 or 9.';
+    if (!isValidEmailAddress(address.email)) nextErrors.email = 'Enter a valid email address, such as name@example.com.';
+    if (!isValidStreetAddress(address.address)) nextErrors.address = 'Enter a complete street address (8–180 characters).';
+    if (!isValidPinCode(address.pincode)) nextErrors.pincode = 'Enter a valid six-digit Indian PIN code.';
+    if (verifiedPincode !== address.pincode || !address.city || !address.state || !address.district || !address.postOffice) {
+      nextErrors.pincode = 'Verify your PIN code and select the matching post office before continuing.';
+    }
+
+    setFieldErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setFormError('Please correct the highlighted customer and address details before continuing.');
       return;
     }
 
@@ -132,7 +162,7 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
         </div>
       )}
 
-      <form onSubmit={handleSubmitOrder} className="grid grid-cols-1 gap-8 lg:grid-cols-3">
+      <form onSubmit={handleSubmitOrder} noValidate className="grid grid-cols-1 gap-8 lg:grid-cols-3">
         <div className="space-y-8 lg:col-span-2">
           {/* SECTION 1 */}
           <section className="rounded-3xl border border-slate-800 bg-slate-900 p-5 shadow-xl sm:p-6">
@@ -141,26 +171,93 @@ export const CheckoutView: React.FC<CheckoutViewProps> = ({
               Delivery & registration details
             </h3>
             <div className="mt-5 grid grid-cols-1 gap-4 text-xs sm:grid-cols-2">
-              {[
-                ['fullName', 'Full legal name', 'text'],
-                ['phone', 'Phone number', 'tel'],
-                ['email', 'Email address', 'email'],
-                ['address', 'Street address', 'text'],
-                ['city', 'City', 'text'],
-                ['state', 'State', 'text'],
-                ['pincode', 'Pincode', 'text'],
-              ].map(([key, label, type]) => (
-                <div key={key} className={key === 'email' || key === 'address' ? 'sm:col-span-2' : ''}>
-                  <label className="mb-1 block font-medium text-slate-400">{label}</label>
-                  <input
-                    type={type}
-                    value={address[key as keyof AddressDetails]}
-                    onChange={(e) => setAddress({ ...address, [key]: e.target.value })}
-                    required
-                    className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 text-white outline-none transition focus:border-amber-400"
-                  />
-                </div>
-              ))}
+              <div>
+                <label htmlFor="checkout-full-name" className="mb-1 block font-medium text-slate-400">Full legal name</label>
+                <input
+                  id="checkout-full-name"
+                  type="text"
+                  autoComplete="name"
+                  maxLength={100}
+                  value={address.fullName}
+                  onChange={(event) => setAddress((previous) => ({ ...previous, fullName: event.target.value }))}
+                  onBlur={() => setFieldErrors((previous) => ({ ...previous, fullName: isValidFullName(address.fullName) ? undefined : 'Enter your full legal name using letters and normal name punctuation only.' }))}
+                  aria-invalid={Boolean(fieldErrors.fullName)}
+                  aria-describedby={fieldErrors.fullName ? 'checkout-full-name-error' : undefined}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 text-white outline-none transition focus:border-amber-400"
+                />
+                {fieldErrors.fullName && <p id="checkout-full-name-error" className="mt-1 text-[11px] text-rose-300">{fieldErrors.fullName}</p>}
+              </div>
+
+              <div>
+                <label htmlFor="checkout-phone" className="mb-1 block font-medium text-slate-400">Mobile number</label>
+                <input
+                  id="checkout-phone"
+                  type="tel"
+                  inputMode="numeric"
+                  autoComplete="tel-national"
+                  pattern="[6-9][0-9]{9}"
+                  maxLength={16}
+                  value={address.phone}
+                  onChange={(event) => setAddress((previous) => ({ ...previous, phone: normalizeMobileNumber(event.target.value) }))}
+                  onBlur={() => setFieldErrors((previous) => ({ ...previous, phone: isValidMobileNumber(address.phone) ? undefined : 'Enter a valid 10-digit Indian mobile number beginning with 6, 7, 8 or 9.' }))}
+                  aria-invalid={Boolean(fieldErrors.phone)}
+                  aria-describedby={fieldErrors.phone ? 'checkout-phone-error' : undefined}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 text-white outline-none transition focus:border-amber-400"
+                />
+                {fieldErrors.phone && <p id="checkout-phone-error" className="mt-1 text-[11px] text-rose-300">{fieldErrors.phone}</p>}
+              </div>
+
+              <div className="sm:col-span-2">
+                <label htmlFor="checkout-email" className="mb-1 block font-medium text-slate-400">Email address</label>
+                <input
+                  id="checkout-email"
+                  type="email"
+                  inputMode="email"
+                  autoComplete="email"
+                  maxLength={254}
+                  placeholder="name@example.com"
+                  value={address.email}
+                  onChange={(event) => setAddress((previous) => ({ ...previous, email: event.target.value }))}
+                  onBlur={() => setFieldErrors((previous) => ({ ...previous, email: isValidEmailAddress(address.email) ? undefined : 'Enter a valid email address.' }))}
+                  aria-invalid={Boolean(fieldErrors.email)}
+                  aria-describedby={fieldErrors.email ? 'checkout-email-error' : undefined}
+                  className="w-full rounded-xl border border-slate-800 bg-slate-950 p-3 text-white outline-none transition focus:border-amber-400"
+                />
+                {fieldErrors.email && <p id="checkout-email-error" className="mt-1 text-[11px] text-rose-300">{fieldErrors.email}</p>}
+              </div>
+
+              <div className="sm:col-span-2">
+                <label htmlFor="checkout-street-address" className="mb-1 block font-medium text-slate-400">Street address</label>
+                <textarea
+                  id="checkout-street-address"
+                  autoComplete="street-address"
+                  minLength={8}
+                  maxLength={180}
+                  rows={2}
+                  value={address.address}
+                  onChange={(event) => setAddress((previous) => ({ ...previous, address: event.target.value }))}
+                  onBlur={() => setFieldErrors((previous) => ({ ...previous, address: isValidStreetAddress(address.address) ? undefined : 'Enter a complete street address (8–180 characters).' }))}
+                  aria-invalid={Boolean(fieldErrors.address)}
+                  aria-describedby={fieldErrors.address ? 'checkout-address-error' : undefined}
+                  className="w-full resize-y rounded-xl border border-slate-800 bg-slate-950 p-3 text-white outline-none transition focus:border-amber-400"
+                />
+                {fieldErrors.address && <p id="checkout-address-error" className="mt-1 text-[11px] text-rose-300">{fieldErrors.address}</p>}
+              </div>
+
+              <div className="sm:col-span-2">
+                <IndianPostalAddressFields
+                  idPrefix="checkout"
+                  pincode={address.pincode}
+                  onPincodeChange={(pincode) => {
+                    setAddress((previous) => ({ ...previous, pincode, city: '', state: '', district: '', postOffice: '' }));
+                    setVerifiedPincode(null);
+                    setFieldErrors((previous) => ({ ...previous, pincode: undefined }));
+                  }}
+                  onVerifiedAddressChange={handlePostalAddressChange}
+                  onVerificationChange={setVerifiedPincode}
+                />
+                {fieldErrors.pincode && <p className="mt-1 text-[11px] text-rose-300" role="alert">{fieldErrors.pincode}</p>}
+              </div>
             </div>
           </section>
 

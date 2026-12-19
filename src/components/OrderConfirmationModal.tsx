@@ -176,7 +176,7 @@ export const OrderConfirmationModal: React.FC<OrderConfirmationModalProps> = ({
             <MapPin className="w-3 h-3 text-amber-400" /> Delivery Address
           </p>
           <p className="font-bold text-white">{order.address.fullName}</p>
-          <p>{order.address.address}, {order.address.city}, {order.address.state} - {order.address.pincode}</p>
+          <p>{order.address.address}, {order.address.postOffice ? `${order.address.postOffice}, ` : ''}{order.address.city}, {order.address.district ? `${order.address.district}, ` : ''}{order.address.state} - {order.address.pincode}</p>
           <p className="text-slate-400">Phone: {order.address.phone}</p>
         </div>
 

@@ -19,6 +19,51 @@ service cloud.firestore {
       return isAuthenticated() && request.auth.uid == userId;
     }
 
+    // Customer contact fields are stored as strings for leading-zero safety,
+    // but they must contain digits only when provided.
+    function isOptionalMobileNumber(value) {
+      return value is string
+        && (value == '' || value.matches('^[6-9][0-9]{9}$'));
+    }
+
+    function isOptionalPinCode(value) {
+      return value is string
+        && (value == '' || value.matches('^[1-9][0-9]{5}$'));
+    }
+
+    function isValidFullName(value) {
+      return value is string
+        && value.size() >= 2
+        && value.size() <= 100
+        && value.matches("^[\\p{L}\\p{M} .'’-]+$")
+        && value.matches(".*[\\p{L}].*");
+    }
+
+    function isValidEmailAddress(value) {
+      return value is string
+        && value.size() <= 254
+        && value.matches('^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}$');
+    }
+
+    function isValidStreetAddress(value) {
+      return value is string
+        && value.size() >= 8
+        && value.size() <= 180
+        && value.matches(".*[\\p{L}\\p{N}].*")
+        && value.matches("^[^<>]+$");
+    }
+
+    function isValidPostalText(value) {
+      return value is string
+        && value.size() >= 2
+        && value.size() <= 100;
+    }
+
+    function isOptionalPostalText(value) {
+      return value is string
+        && (value == '' || (value.size() >= 2 && value.size() <= 100));
+    }
+
     // USER PROFILES
     match /users/{userId} {
       allow read: if isOwner(userId) || isAdmin();
@@ -47,6 +92,9 @@ service cloud.firestore {
           'address',
           'city',
           'pincode',
+          'state',
+          'district',
+          'postOffice',
           'avatarUrl',
           'carsViewedCount',
           'createdAt',
@@ -54,12 +102,16 @@ service cloud.firestore {
           'loginCount'
         ])
         && request.resource.data.uid == request.auth.uid
-        && request.resource.data.name is string
-        && request.resource.data.email is string
-        && request.resource.data.phone is string
+        && isValidFullName(request.resource.data.name)
+        && isValidEmailAddress(request.resource.data.email)
+        && isOptionalMobileNumber(request.resource.data.phone)
         && request.resource.data.address is string
+        && (request.resource.data.address == '' || isValidStreetAddress(request.resource.data.address))
         && request.resource.data.city is string
-        && request.resource.data.pincode is string
+        && isOptionalPinCode(request.resource.data.pincode)
+        && isOptionalPostalText(request.resource.data.get('state', ''))
+        && isOptionalPostalText(request.resource.data.get('district', ''))
+        && isOptionalPostalText(request.resource.data.get('postOffice', ''))
         && request.resource.data.avatarUrl is string
         && request.resource.data.carsViewedCount == 0
         && request.resource.data.loginCount == 0
@@ -79,15 +131,22 @@ service cloud.firestore {
             'address',
             'city',
             'pincode',
+            'state',
+            'district',
+            'postOffice',
             'avatarUrl',
             'updatedAt'
           ])
-        && request.resource.data.name is string
-        && request.resource.data.email is string
-        && request.resource.data.phone is string
+        && isValidFullName(request.resource.data.name)
+        && isValidEmailAddress(request.resource.data.email)
+        && isOptionalMobileNumber(request.resource.data.phone)
         && request.resource.data.address is string
+        && (request.resource.data.address == '' || isValidStreetAddress(request.resource.data.address))
         && request.resource.data.city is string
-        && request.resource.data.pincode is string
+        && isOptionalPinCode(request.resource.data.pincode)
+        && isOptionalPostalText(request.resource.data.get('state', ''))
+        && isOptionalPostalText(request.resource.data.get('district', ''))
+        && isOptionalPostalText(request.resource.data.get('postOffice', ''))
         && request.resource.data.avatarUrl is string
         && request.resource.data.updatedAt is string
         && request.resource.data.get('uid', null)
@@ -115,6 +174,16 @@ service cloud.firestore {
       allow create: if isAuthenticated()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.id == orderId
+        && request.resource.data.keys().hasOnly([
+          'id', 'userId', 'trackingNumber', 'date', 'status',
+          'items', 'address', 'taxBreakdown', 'paymentMethod',
+          'documentVerification', 'estimatedDeliveryDate', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'id', 'userId', 'trackingNumber', 'date', 'status',
+          'items', 'address', 'taxBreakdown', 'paymentMethod',
+          'documentVerification', 'estimatedDeliveryDate'
+        ])
         && request.resource.data.status == 'Confirmed'
         && request.resource.data.paymentMethod in [
           'Credit/Debit Card',
@@ -123,11 +192,56 @@ service cloud.firestore {
         ]
         && request.resource.data.items is list
         && request.resource.data.items.size() > 0
+        && request.resource.data.address.keys().hasOnly([
+          'fullName', 'phone', 'email', 'address', 'city',
+          'state', 'pincode', 'district', 'postOffice'
+        ])
+        && request.resource.data.address.keys().hasAll([
+          'fullName', 'phone', 'email', 'address', 'city',
+          'state', 'pincode', 'district', 'postOffice'
+        ])
+        && request.resource.data.taxBreakdown.keys().hasOnly([
+          'basePrice', 'gst', 'roadTax', 'insurance', 'registration',
+          'tcs', 'fastTag', 'extendedWarranty', 'totalCharges', 'grandTotal'
+        ])
+        && request.resource.data.taxBreakdown.keys().hasAll([
+          'basePrice', 'gst', 'roadTax', 'insurance', 'registration',
+          'tcs', 'fastTag', 'extendedWarranty', 'totalCharges', 'grandTotal'
+        ])
+        && request.resource.data.documentVerification.keys().hasOnly([
+          'identityProof', 'addressProof', 'panOrForm60', 'customerConsent'
+        ])
+        && request.resource.data.documentVerification.keys().hasAll([
+          'identityProof', 'addressProof', 'panOrForm60', 'customerConsent'
+        ])
+        && request.resource.data.documentVerification.identityProof is bool
+        && request.resource.data.documentVerification.addressProof is bool
+        && request.resource.data.documentVerification.panOrForm60 is bool
+        && request.resource.data.documentVerification.customerConsent is bool
+        && request.resource.data.get('createdAt', '') is string
+        && isValidFullName(request.resource.data.address.fullName)
+        && request.resource.data.address.phone.matches('^[6-9][0-9]{9}$')
+        && isValidEmailAddress(request.resource.data.address.email)
+        && isValidStreetAddress(request.resource.data.address.address)
+        && isValidPostalText(request.resource.data.address.city)
+        && isValidPostalText(request.resource.data.address.state)
+        && isValidPostalText(request.resource.data.address.district)
+        && isValidPostalText(request.resource.data.address.postOffice)
+        && request.resource.data.address.pincode.matches('^[1-9][0-9]{5}$')
         && request.resource.data.taxBreakdown.grandTotal
           == request.resource.data.taxBreakdown.basePrice
           + request.resource.data.taxBreakdown.totalCharges;
 
-      allow update: if isAdmin();
+      // Customers may cancel only their own orders while they are still Confirmed.
+      // Order processing/shipping/delivery and all other edits remain admin-only.
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && resource.data.userId == request.auth.uid
+        && resource.data.status == 'Confirmed'
+        && request.resource.data.status == 'Cancelled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['status'])
+      );
       allow delete: if isAdmin();
     }
 
@@ -139,9 +253,43 @@ service cloud.firestore {
       allow create: if isAuthenticated()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.id == testDriveId
-        && request.resource.data.status == 'Scheduled';
+        && request.resource.data.keys().hasOnly([
+          'id', 'userId', 'carId', 'carName', 'carImage',
+          'fullName', 'phone', 'email', 'address', 'streetAddress',
+          'city', 'state', 'district', 'postOffice', 'pincode',
+          'preferredDate', 'preferredTime', 'status', 'bookedAt', 'createdAt'
+        ])
+        && request.resource.data.keys().hasAll([
+          'id', 'userId', 'carId', 'carName', 'carImage',
+          'fullName', 'phone', 'email', 'address', 'streetAddress',
+          'city', 'state', 'district', 'postOffice', 'pincode',
+          'preferredDate', 'preferredTime', 'status', 'bookedAt'
+        ])
+        && request.resource.data.status == 'Scheduled'
+        && request.resource.data.phone.matches('^[6-9][0-9]{9}$')
+        && isValidFullName(request.resource.data.fullName)
+        && isValidEmailAddress(request.resource.data.email)
+        && isValidStreetAddress(request.resource.data.streetAddress)
+        && request.resource.data.address is string
+        && request.resource.data.address.size() >= 8
+        && request.resource.data.address.size() <= 320
+        && isValidPostalText(request.resource.data.city)
+        && isValidPostalText(request.resource.data.state)
+        && isValidPostalText(request.resource.data.district)
+        && isValidPostalText(request.resource.data.postOffice)
+        && request.resource.data.pincode.matches('^[1-9][0-9]{5}$')
+        && request.resource.data.get('createdAt', '') is string;
 
-      allow update: if isAdmin();
+      // Customers may cancel their own scheduled appointment, and may only
+      // change the status field. Administrators retain full status management.
+      allow update: if isAdmin() || (
+        isAuthenticated()
+        && resource.data.userId == request.auth.uid
+        && resource.data.status == 'Scheduled'
+        && request.resource.data.status == 'Cancelled'
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && request.resource.data.diff(resource.data).affectedKeys().hasAll(['status'])
+      );
       allow delete: if isAdmin();
     }
 

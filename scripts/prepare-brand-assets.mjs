@@ -6,7 +6,7 @@ const root = process.cwd();
 const manifest = JSON.parse(await fs.readFile(path.join(root, 'scripts', 'brand-sources.json'), 'utf8'));
 const outDir = path.join(root, 'public', 'images', 'brands');
 await fs.mkdir(outDir, { recursive: true });
-const USER_AGENT = 'AutoSpotHub/1.0 (portfolio brand asset preparation; contact=itsmevishal76@gmail.com)';
+const USER_AGENT = 'AutoSpotHub/1.0 (portfolio brand asset preparation; contact=autospothub.official@gmail.com)';
 const force = process.argv.includes('--force');
 
 async function getText(url) {

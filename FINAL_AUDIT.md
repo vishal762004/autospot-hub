@@ -1,60 +1,62 @@
-# Final Engineering Audit — Auto Spot Hub
+# Auto Spot Hub — Release Audit
 
-## Status
+## Project status
 
-This repository is prepared as a **portfolio/GitHub-ready demo**, not as a live dealership commerce platform.
+Auto Spot Hub is a portfolio/demo automotive marketplace. It is suitable for source review and a controlled demo after owner-side validation. It is not a production payment or vehicle-fulfilment platform.
 
-## Changes made in the final preparation
+## Current project changes
 
-- Fixed duplicate authentication/profile synchronization so a normal auth-state restore no longer increments login counters.
-- Removed client-side generation of login/activity audit records; production audit events must come from trusted server-side code.
-- Fixed the test-drive workflow so the success screen appears only after Firestore accepts the booking.
-- Added submit/loading protection to the test-drive form.
-- Made review verification explicitly false for client-created/demo reviews.
-- Removed the random fake-review generator from the customer-facing UI.
-- Relabelled reviews as community/demo feedback instead of claiming verified purchases.
-- Made the review seed data non-verified demo data.
-- Added safer localStorage parsing for reviews.
-- Added Firestore rules for protected profile fields and basic order/review/test-drive invariants.
-- Added a production security boundary document in `SECURITY.md`.
-- Added GitHub Actions CI in `.github/workflows/ci.yml`.
-- Added an MIT `LICENSE` with a reminder that third-party media assets can have separate terms.
-- Removed stale Gemini metadata and synchronized `firebase-blueprint.json` with the current TypeScript model.
-- Removed misleading production/business claims from the About/Footer presentation.
-- Relabelled checkout and PDF output as demo/order-summary functionality where appropriate.
-- Added `typecheck` as a dedicated quality command.
-- Added local asset verification to the repository quality gate.
-- Prepared the repository without `node_modules` or generated `dist` output.
+- Uses the official EmailJS Gmail-connected service for contact enquiries, showroom alerts, and customer notifications.
+- Sends customer confirmations for orders and test-drive requests, plus customer cancellation and status messages.
+- Sends internal showroom notifications for new bookings/orders and cancellations.
+- Makes the profile contact-email field editable without changing the Firebase sign-in address.
+- Rejects past dates in the test-drive form and rechecks the date at submission.
+- Keeps Firestore cancellation permission limited to the owner changing only status from Confirmed/Scheduled to Cancelled.
+- Moves cancelled/delivered orders out of My Orders and into a combined History view; Upcoming contains only scheduled appointments today or later.
+- Limits the combined History view to the six most recent terminal order and appointment records.
+- Includes component tests for checkout, test-drive, profile, contact, reviews, history retention, and email notification behaviour, plus Firestore authorization tests.
+- Includes only the browser-public EmailJS values needed for the standalone local preview; `.env` remains Git-ignored. No EmailJS private key, Gmail password, Firebase service-account credential, dependencies, or generated build output is included.
 
-## Verification performed in this environment
+## Current static verification
 
-Passed:
+- 28/28 vehicle assets validated.
+- 16/16 brand SVG assets validated.
+- 51 TypeScript/TSX files syntax-transpiled with zero syntax diagnostics.
+- 58 JavaScript/TypeScript files scanned with no unresolved relative imports.
+- 9 project JSON files parsed successfully.
+- 104 automated test cases are present in the test suite.
 
-- Inventory verification: 28/28 vehicle records and local assets.
-- Brand asset verification: 17 brand cards mapped to available local SVG assets.
-- Local vehicle asset verification: 28/28.
-- TypeScript compilation: `npm run typecheck`.
+## Windows release verification (December 19, 2026)
 
-The uploaded ZIP contained Windows-specific Rollup optional dependencies. Because this audit environment is Linux, the bundled `node_modules` could not execute Vitest/Vite without the Linux Rollup optional package. `node_modules` is intentionally excluded from the final repository. On a clean supported machine/CI runner, run:
+The project owner ran `npm ci`: 329 packages were added, 330 packages were audited, and zero vulnerabilities were reported.
 
-```bash
-npm ci
-npm run check
+The complete Firestore Emulator-backed release check was run with:
+
+```powershell
+npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-autospot-hub "npm run check"
 ```
 
-The lockfile contains platform-specific Rollup optional packages, so `npm ci` should select the package appropriate for the host platform.
+The command exited successfully (code 0). Results:
+- Inventory validation: 28 cars and 28 unique source image URLs; all 28 local vehicle assets present.
+- Brand assets: 17 brand cards; 16 logo sources; all 16 local SVG logos present.
+- TypeScript typecheck passed.
+- Vitest: 14 files and 104 tests passed, including 43 Firestore rules tests.
+- Vite production build passed.
 
-## Remaining production work
+The build reports a non-blocking large-chunk warning for the main JavaScript bundle (995.02 kB minified; 301.22 kB gzip). React `act(...)` environment warnings and Firestore `PERMISSION_DENIED` messages from expected access-denial tests did not cause test failures.
 
-The following are intentionally documented rather than falsely implemented:
+Real EmailJS message delivery, production browser end-to-end testing, and live Firebase Hosting/Firestore deployment have not been verified by this local release check.
 
-1. Server-side authoritative order creation.
-2. Server-side price/tax calculation and inventory validation.
-3. Real payment provider integration and server-side payment verification.
-4. Firebase Storage for production avatar/media uploads.
-5. Trusted review verification after completed purchases.
-6. Atomic test-drive slot reservation.
-7. Firebase App Check, rate limiting, monitoring, and production audit logging.
-8. Expanded unit and end-to-end test coverage.
+See `docs/VALIDATION-STATUS.md` for the exact verification boundary and required owner-side checks.
 
-These are production-hardening tasks, not reasons to discard the portfolio project.
+## Production work still required
+
+1. Use a trusted backend for authoritative pricing, taxes, inventory and order creation.
+2. Integrate a payment provider and verify payments server-side before accepting real orders.
+3. Move profile avatars to Firebase Storage with upload validation.
+4. Persist reviews through a trusted service and verify purchases before marking reviews verified.
+5. Add atomic test-drive slot reservation and availability checks.
+6. Configure Firebase App Check, abuse/rate controls, monitoring and trusted audit logging.
+7. Configure and test EmailJS allowed origins and inbox placement.
+
+Do not present the demo checkout as collecting payments or issuing refunds.

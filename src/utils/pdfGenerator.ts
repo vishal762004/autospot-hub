@@ -145,7 +145,7 @@ export function generateInvoicePDF(order: Order): void {
   doc.text(order.address.address, leftX, y, { maxWidth: 82 });
   doc.text(order.address.email, rightX, y, { maxWidth: 75 });
   y += 5;
-  doc.text(`${order.address.city}, ${order.address.state} • ${order.address.pincode}`, leftX, y);
+  doc.text(`${order.address.postOffice ? `${order.address.postOffice}, ` : ''}${order.address.city}, ${order.address.district ? `${order.address.district}, ` : ''}${order.address.state} • ${order.address.pincode}`, leftX, y);
   y += 11;
 
   section('Vehicles purchased');

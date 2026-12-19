@@ -28,6 +28,7 @@ import {
 
 import firebaseConfig from '../../firebase-applet-config.json';
 import { UserProfile, Order, TestDriveAppointment } from '../types';
+import { isValidEmailAddress, isValidMobileNumber, isValidPinCode, normalizeMobileNumber, normalizePinCodeInput } from '../utils/inputValidation';
 
 // ============================================================
 // LOGIN LOG MODEL
@@ -132,13 +133,18 @@ export async function syncUserProfileDoc(
         user.displayName ??
         'Luxury Collector',
 
-      email: user.email ?? existing.email ?? '',
+      email: (additionalData?.email?.trim() && isValidEmailAddress(additionalData.email)
+        ? additionalData.email.trim()
+        : existing.email?.trim() && isValidEmailAddress(existing.email)
+          ? existing.email.trim()
+          : user.email ?? ''),
 
-      phone:
-        additionalData?.phone ??
-        existing.phone ??
-        user.phoneNumber ??
-        '',
+      phone: (() => {
+        const candidate = normalizeMobileNumber(
+          additionalData?.phone ?? existing.phone ?? user.phoneNumber ?? '',
+        );
+        return isValidMobileNumber(candidate) ? candidate : '';
+      })(),
 
       address:
         additionalData?.address ??
@@ -150,10 +156,13 @@ export async function syncUserProfileDoc(
         existing.city ??
         '',
 
-      pincode:
-        additionalData?.pincode ??
-        existing.pincode ??
-        '',
+      pincode: (() => {
+        const candidate = normalizePinCodeInput(additionalData?.pincode ?? existing.pincode ?? '');
+        return isValidPinCode(candidate) ? candidate : '';
+      })(),
+      state: additionalData?.state ?? existing.state ?? '',
+      district: additionalData?.district ?? existing.district ?? '',
+      postOffice: additionalData?.postOffice ?? existing.postOffice ?? '',
 
       avatarUrl:
         additionalData?.avatarUrl ??
@@ -190,6 +199,9 @@ export async function syncUserProfileDoc(
       address: updated.address,
       city: updated.city,
       pincode: updated.pincode,
+      state: updated.state,
+      district: updated.district,
+      postOffice: updated.postOffice,
       avatarUrl: updated.avatarUrl,
       updatedAt: timestamp,
     };
@@ -211,16 +223,24 @@ export async function syncUserProfileDoc(
       user.displayName ??
       'Luxury Collector',
 
-    email: user.email ?? '',
+    email: additionalData?.email?.trim() && isValidEmailAddress(additionalData.email)
+      ? additionalData.email.trim()
+      : user.email ?? '',
 
-    phone:
-      additionalData?.phone ??
-      user.phoneNumber ??
-      '',
+    phone: (() => {
+      const candidate = normalizeMobileNumber(additionalData?.phone ?? user.phoneNumber ?? '');
+      return isValidMobileNumber(candidate) ? candidate : '';
+    })(),
 
     address: additionalData?.address ?? '',
     city: additionalData?.city ?? '',
-    pincode: additionalData?.pincode ?? '',
+    pincode: (() => {
+      const candidate = normalizePinCodeInput(additionalData?.pincode ?? '');
+      return isValidPinCode(candidate) ? candidate : '';
+    })(),
+    state: additionalData?.state ?? '',
+    district: additionalData?.district ?? '',
+    postOffice: additionalData?.postOffice ?? '',
 
     avatarUrl:
       additionalData?.avatarUrl ??
@@ -307,7 +327,9 @@ export async function fetchAllOrdersForAdmin(): Promise<Order[]> {
     const list: Order[] = [];
 
     snap.forEach((docSnap) => {
-      list.push(docSnap.data() as Order);
+      // Use the actual Firestore document path as the actionable order ID.
+      // Older records may contain a stale/mismatched `id` field.
+      list.push({ ...docSnap.data(), id: docSnap.id } as Order);
     });
 
     return list.sort(
@@ -335,7 +357,9 @@ export async function fetchAllTestDrivesForAdmin(): Promise<TestDriveAppointment
     const list: TestDriveAppointment[] = [];
 
     snap.forEach((docSnap) => {
-      list.push(docSnap.data() as TestDriveAppointment);
+      // The document path is authoritative for updates. Some legacy bookings
+      // may have a stale `id` field stored inside their data.
+      list.push({ ...docSnap.data(), id: docSnap.id } as TestDriveAppointment);
     });
 
     return list;
@@ -368,6 +392,56 @@ export async function updateOrderStatusInFirestore(
   }
 }
 
+
+// ============================================================
+// CUSTOMER: CANCEL ORDER
+// ============================================================
+
+/**
+ * Mark a customer's own eligible order as cancelled.
+ * Firestore rules enforce ownership and the Confirmed -> Cancelled transition.
+ */
+export async function cancelOrderForCustomer(orderId: string): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) {
+    throw Object.assign(new Error('Please sign in again to cancel this order.'), { code: 'unauthenticated' });
+  }
+  if (!orderId || orderId.includes('/')) {
+    throw Object.assign(new Error('The order reference is invalid. Refresh your orders and try again.'), { code: 'invalid-argument' });
+  }
+
+  const orderRef = doc(db, 'orders', orderId);
+  try {
+    // Read the authoritative Firestore document, not a cached invoice/card object.
+    const snapshot = await getDoc(orderRef);
+    if (!snapshot.exists()) {
+      throw Object.assign(new Error('This order could not be found. Refresh your orders and try again.'), { code: 'not-found' });
+    }
+
+    const order = snapshot.data();
+    if (order.userId !== user.uid) {
+      throw Object.assign(new Error('You can only cancel orders from your own account.'), { code: 'permission-denied' });
+    }
+    if (order.status !== 'Confirmed') {
+      throw Object.assign(new Error('This order can no longer be cancelled because it is not in Confirmed status.'), { code: 'failed-precondition' });
+    }
+
+    // The Firestore rule independently checks ownership, current status and that
+    // status is the only field being changed. updateDoc avoids transaction setup
+    // issues in browsers with restricted/offline transaction connectivity.
+    await updateDoc(orderRef, { status: 'Cancelled' });
+
+    // Verify the server accepted the status transition before reporting success.
+    const confirmedSnapshot = await getDoc(orderRef);
+    if (!confirmedSnapshot.exists() || confirmedSnapshot.data().status !== 'Cancelled') {
+      throw Object.assign(new Error('The cancellation was submitted but could not be verified. Refresh your orders before trying again.'), { code: 'unverified' });
+    }
+  } catch (err) {
+    console.error('Error cancelling customer order:', err);
+    throw err;
+  }
+}
+
 // ============================================================
 // ADMIN: UPDATE TEST DRIVE STATUS
 // ============================================================
@@ -377,7 +451,7 @@ export async function updateOrderStatusInFirestore(
  */
 export async function updateTestDriveStatusInFirestore(
   testDriveId: string,
-  newStatus: string
+  newStatus: TestDriveAppointment['status']
 ) {
   try {
     const tdRef = doc(db, 'testDrives', testDriveId);
@@ -443,6 +517,9 @@ export async function updateUserProfileDoc(
       ...(typeof data.address === 'string' ? { address: data.address } : {}),
       ...(typeof data.city === 'string' ? { city: data.city } : {}),
       ...(typeof data.pincode === 'string' ? { pincode: data.pincode } : {}),
+      ...(typeof data.state === 'string' ? { state: data.state } : {}),
+      ...(typeof data.district === 'string' ? { district: data.district } : {}),
+      ...(typeof data.postOffice === 'string' ? { postOffice: data.postOffice } : {}),
       ...(typeof data.avatarUrl === 'string'
         ? { avatarUrl: data.avatarUrl }
         : {}),
@@ -475,7 +552,9 @@ export async function fetchUserOrders(uid: string): Promise<Order[]> {
     const list: Order[] = [];
 
     querySnapshot.forEach((docSnap) => {
-      list.push(docSnap.data() as Order);
+      // Use the actual Firestore document path as the actionable order ID.
+      // Older records may contain a stale/mismatched `id` field.
+      list.push({ ...docSnap.data(), id: docSnap.id } as Order);
     });
 
     return list.sort(
@@ -531,7 +610,9 @@ export async function fetchUserTestDrives(
     const list: TestDriveAppointment[] = [];
 
     querySnapshot.forEach((docSnap) => {
-      list.push(docSnap.data() as TestDriveAppointment);
+      // The document path is authoritative for updates. Some legacy bookings
+      // may have a stale `id` field stored inside their data.
+      list.push({ ...docSnap.data(), id: docSnap.id } as TestDriveAppointment);
     });
 
     return list;

@@ -73,11 +73,20 @@ const orderData = {
     city: 'Delhi',
     state: 'Delhi',
     pincode: '110001',
+    district: 'New Delhi',
+    postOffice: 'Central Post Office',
   },
   taxBreakdown: {
     basePrice: 100,
-    totalCharges: 10,
-    grandTotal: 110,
+    gst: 28,
+    roadTax: 20,
+    insurance: 5,
+    registration: 2,
+    tcs: 0,
+    fastTag: 500,
+    extendedWarranty: 2,
+    totalCharges: 557,
+    grandTotal: 657,
   },
   paymentMethod: 'Credit/Debit Card',
   documentVerification: {
@@ -98,7 +107,13 @@ const testDriveData = {
   fullName: 'Test User',
   phone: '9876543210',
   email: 'user-a@example.com',
-  address: '12 Test Street',
+  address: '12 Test Street, Central Post Office, New Delhi, New Delhi, Delhi, 110001',
+  streetAddress: '12 Test Street',
+  city: 'New Delhi',
+  state: 'Delhi',
+  district: 'New Delhi',
+  postOffice: 'Central Post Office',
+  pincode: '110001',
   preferredDate: '2026-12-01',
   preferredTime: '10:00 AM',
   status: 'Scheduled',
@@ -202,6 +217,28 @@ describe('AutoSpot Hub Firestore Security Rules', () => {
       await assertFails(
         setDoc(doc(db, 'users/user-a'), newUserProfile),
       );
+    });
+
+    it('rejects profile phone numbers and PIN codes containing non-digits', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      await assertFails(setDoc(doc(db, 'users/user-a'), {
+        ...newUserProfile,
+        phone: '98765abc10',
+      }));
+      await assertFails(setDoc(doc(db, 'users/user-a'), {
+        ...newUserProfile,
+        pincode: '11AB01',
+      }));
+      await assertFails(setDoc(doc(db, 'users/user-a'), {
+        ...newUserProfile,
+        name: 'Vishal123',
+      }));
+      await assertFails(setDoc(doc(db, 'users/user-a'), {
+        ...newUserProfile,
+        email: 'not-an-email',
+      }));
     });
 
     it('allows owners to read their own profile but blocks other users', async () => {
@@ -335,6 +372,111 @@ describe('AutoSpot Hub Firestore Security Rules', () => {
       );
     });
 
+    it('rejects unexpected order and nested checkout fields', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      await assertFails(setDoc(doc(db, 'orders/order-1'), {
+        ...orderData,
+        unexpectedField: 'not allowed',
+      }));
+
+      await assertFails(setDoc(doc(db, 'orders/order-1'), {
+        ...orderData,
+        address: { ...orderData.address, adminNotes: 'not allowed' },
+      }));
+
+      await assertFails(setDoc(doc(db, 'orders/order-1'), {
+        ...orderData,
+        taxBreakdown: { ...orderData.taxBreakdown, serverTotal: 110 },
+      }));
+
+      await assertFails(setDoc(doc(db, 'orders/order-1'), {
+        ...orderData,
+        documentVerification: { ...orderData.documentVerification, verifiedByAdmin: true },
+      }));
+    });
+    it('rejects order delivery phone numbers and PIN codes containing non-digits', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      await assertFails(setDoc(doc(db, 'orders/order-1'), {
+        ...orderData,
+        address: { ...orderData.address, phone: '98phone3210' },
+      }));
+      await assertFails(setDoc(doc(db, 'orders/order-1'), {
+        ...orderData,
+        address: { ...orderData.address, pincode: '11A001' },
+      }));
+      await assertFails(setDoc(doc(db, 'orders/order-1'), {
+        ...orderData,
+        address: { ...orderData.address, phone: '5123456789' },
+      }));
+      await assertFails(setDoc(doc(db, 'orders/order-1'), {
+        ...orderData,
+        address: { ...orderData.address, pincode: '012345' },
+      }));
+      await assertFails(setDoc(doc(db, 'orders/order-1'), {
+        ...orderData,
+        address: { ...orderData.address, address: 'Short' },
+      }));
+    });
+
+    it('allows an owner to cancel their own confirmed order', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      await seedOrder();
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      await assertSucceeds(
+        updateDoc(doc(db, 'orders/order-1'), { status: 'Cancelled' }),
+      );
+    });
+
+    it('prevents a user from cancelling another customer order', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      await seedOrder();
+      const db = testEnv.authenticatedContext('user-b').firestore();
+
+      await assertFails(
+        updateDoc(doc(db, 'orders/order-1'), { status: 'Cancelled' }),
+      );
+    });
+
+    it('prevents customers from cancelling orders that are processing, shipped, or delivered', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      for (const status of ['Processing', 'Shipped', 'Delivered']) {
+        await seedDocument('orders/order-1', { ...orderData, status });
+        await assertFails(
+          updateDoc(doc(db, 'orders/order-1'), { status: 'Cancelled' }),
+        );
+      }
+    });
+
+    it('prevents customers from changing order details while cancelling', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      await seedOrder();
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      await assertFails(
+        updateDoc(doc(db, 'orders/order-1'), {
+          status: 'Cancelled',
+          trackingNumber: 'ALTERED-TRACKING',
+        }),
+      );
+    });
+
+    it('prevents customers from reopening a cancelled order', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      await seedDocument('orders/order-1', { ...orderData, status: 'Cancelled' });
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      await assertFails(
+        updateDoc(doc(db, 'orders/order-1'), { status: 'Confirmed' }),
+      );
+    });
+
     it('allows only administrators to update existing orders', async () => {
       if (!testEnv) throw new Error('Test environment unavailable.');
       await seedOrder();
@@ -359,6 +501,24 @@ describe('AutoSpot Hub Firestore Security Rules', () => {
   });
 
   describe('Test drives', () => {
+    it('rejects unexpected test-drive fields', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      await assertFails(setDoc(doc(db, 'testDrives/TD-test-1'), {
+        ...testDriveData,
+        adminNotes: 'not allowed',
+      }));
+    });
+    it('rejects test-drive phone numbers containing non-digits', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      const db = testEnv.authenticatedContext('user-a').firestore();
+      await assertFails(setDoc(doc(db, 'testDrives/TD-test-1'), {
+        ...testDriveData,
+        phone: '98phone3210',
+      }));
+    });
+
     it('allows a user to create their own scheduled test drive', async () => {
       if (!testEnv) throw new Error('Test environment unavailable.');
       const db = testEnv.authenticatedContext('user-a').firestore();
@@ -366,6 +526,35 @@ describe('AutoSpot Hub Firestore Security Rules', () => {
       await assertSucceeds(
         setDoc(doc(db, 'testDrives/TD-test-1'), testDriveData),
       );
+    });
+
+    it('rejects malformed test-drive contact details', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      const db = testEnv.authenticatedContext('user-a').firestore();
+      await assertFails(setDoc(doc(db, 'testDrives/TD-test-1'), {
+        ...testDriveData,
+        phone: '1234567890',
+      }));
+      await assertFails(setDoc(doc(db, 'testDrives/TD-test-1'), {
+        ...testDriveData,
+        email: 'not-an-email',
+      }));
+      await assertFails(setDoc(doc(db, 'testDrives/TD-test-1'), {
+        ...testDriveData,
+        address: 'Short',
+      }));
+      await assertFails(setDoc(doc(db, 'testDrives/TD-test-1'), {
+        ...testDriveData,
+        pincode: '11A001',
+      }));
+      await assertFails(setDoc(doc(db, 'testDrives/TD-test-1'), {
+        ...testDriveData,
+        state: '',
+      }));
+      await assertFails(setDoc(doc(db, 'testDrives/TD-test-1'), {
+        ...testDriveData,
+        fullName: 'Customer123',
+      }));
     });
 
     it('prevents a user from creating a test drive for another user', async () => {
@@ -394,6 +583,49 @@ describe('AutoSpot Hub Firestore Security Rules', () => {
 
       await assertFails(
         updateDoc(doc(db, 'testDrives/TD-test-1'), { status: 'Completed' }),
+      );
+    });
+
+    it('allows an owner to cancel their own scheduled test drive', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      await seedTestDrive();
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      await assertSucceeds(
+        updateDoc(doc(db, 'testDrives/TD-test-1'), { status: 'Cancelled' }),
+      );
+    });
+
+    it('prevents an owner from cancelling another user test drive', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      await seedTestDrive();
+      const db = testEnv.authenticatedContext('user-b').firestore();
+
+      await assertFails(
+        updateDoc(doc(db, 'testDrives/TD-test-1'), { status: 'Cancelled' }),
+      );
+    });
+
+    it('prevents customers from changing booking details while cancelling', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      await seedTestDrive();
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      await assertFails(
+        updateDoc(doc(db, 'testDrives/TD-test-1'), {
+          status: 'Cancelled',
+          preferredDate: '2027-01-01',
+        }),
+      );
+    });
+
+    it('prevents customers from reopening a cancelled test drive', async () => {
+      if (!testEnv) throw new Error('Test environment unavailable.');
+      await seedDocument('testDrives/TD-test-1', { ...testDriveData, status: 'Cancelled' });
+      const db = testEnv.authenticatedContext('user-a').firestore();
+
+      await assertFails(
+        updateDoc(doc(db, 'testDrives/TD-test-1'), { status: 'Scheduled' }),
       );
     });
   });

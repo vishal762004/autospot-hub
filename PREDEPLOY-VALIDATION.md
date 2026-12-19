@@ -1,93 +1,53 @@
+# Pre-deployment validation
 
-# Auto Spot Hub - Pre-deployment Validation Report
+## Current verification status — December 19, 2026
 
-## 1. Project Configuration
+The project owner completed the local Windows release check successfully. This verifies the source, tests, Firestore rules in the local emulator, and production build. It does not mean that Firebase Hosting or live Firestore rules have been deployed.
 
-- Firebase project: auto-spot-hub
-- Firebase Hosting configured to serve the Vite dist directory.
-- Firestore security rules configured through firestore.rules.
-- Single-page application routing configured.
-- Basic HTTP security headers configured.
-- Firebase Emulator configured for local security testing.
+Dependency installation completed with `npm ci`: 329 packages were added, 330 packages were audited, and zero vulnerabilities were reported.
 
-## 2. Security Improvements
+The complete release check was run with:
 
-- User profiles can only be updated by their owners or administrators.
-- Protected profile fields include UID, createdAt, loginCount, lastLoginAt and carsViewedCount.
-- Missing legacy profile fields are handled safely.
-- Order creation includes ownership and tax-total validation.
-- Test-drive creation validates ownership and booking status.
-- Community reviews validate ownership, rating and comment fields.
-- Ordinary users cannot write login or activity audit records.
-- Car modifications require administrator authorization.
-- Firebase admin privileges use server-issued custom claims.
+```powershell
+npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-autospot-hub "npm run check"
+```
 
-## 3. Dependency Security
+The command exited successfully (code 0).
 
-- Firebase SDK: 12.19.0
-- @grpc/grpc-js override: 1.14.7
-- npm audit: 0 vulnerabilities.
-- npm audit --omit=dev: 0 vulnerabilities.
-- No forced Firebase downgrade was performed.
+## Verified results
 
-## 4. Local Validation Results
+- Inventory validation: 28 cars, 28 unique source image URLs, and all 28 local vehicle assets present.
+- Brand assets: 17 brand cards, 16 logo sources, and all 16 local SVG logos present.
+- TypeScript typecheck passed.
+- Vitest: 14 test files and 104 tests passed, including 43 Firestore rules tests.
+- Vite production build passed.
 
-Validation performed on the Windows development machine:
+## Non-blocking warnings
 
-| Check | Result |
-|---|---|
-| npm ci | Passed |
-| Vehicle inventory | 28/28 |
-| Brand assets | Passed |
-| Local vehicle assets | 28/28 |
-| TypeScript | Passed |
-| Firestore security tests | 28/28 |
-| Tax calculator tests | 2/2 |
-| Total automated tests | 30/30 |
-| Production build | Passed |
-| Firestore Emulator shutdown | Successful |
-| npm audit | 0 vulnerabilities |
+- React `act(...)` environment warnings appeared during component tests.
+- Firestore `PERMISSION_DENIED` messages appeared in tests that intentionally verify denied access.
+- The main JavaScript bundle is 995.02 kB minified and 301.22 kB gzip, exceeding Vite's 500 kB warning threshold.
 
-The production build reports a large JavaScript chunk warning. This is a performance optimization opportunity, not a build failure.
+These warnings did not cause the release check to fail.
 
-Expected PERMISSION_DENIED messages appear in tests that deliberately attempt unauthorized operations.
+## Still requires separate verification
 
-## 5. Firebase Deployment Status
+- Actual EmailJS delivery and inbox placement.
+- Browser end-to-end testing against the production Firebase project.
+- Live Firebase Hosting deployment.
+- Live Firestore security rules deployment.
 
-- Firebase authentication completed.
-- Correct Google account selected.
-- Firebase project auto-spot-hub selected.
-- Local .firebaserc configuration verified.
-- Firebase Hosting configuration reviewed.
-- Firestore security rules tested locally.
-- Live Firestore rules deployment: Not performed.
-- Firebase Hosting deployment: Not performed.
+The checkout remains a demo flow and does not process real payments.
 
-## 6. Required Release Checks
+## Release gate commands
 
-Before deployment:
+Run these locally before a future release:
 
-1. Commit and push the reviewed changes.
-2. Create a GitHub Pull Request into main.
-3. Confirm all GitHub Actions checks pass.
-4. Review Firebase Authentication providers and authorized domains.
-5. Keep a copy of the currently published Firestore rules.
-6. Confirm the correct Firebase production project.
-7. Deploy Hosting and Firestore rules only after the release review.
+```powershell
+npm ci
+npx --yes firebase-tools@15.37.0 emulators:exec --only firestore --project demo-autospot-hub "npm run check"
+git diff --check
+git status --short
+```
 
-Deployment command:
-
-firebase deploy --only hosting,firestore:rules --project auto-spot-hub
-
-## 7. Production Limitations
-
-This project is currently a portfolio/demo marketplace.
-
-- Checkout does not process real payments.
-- Order prices and tax calculations are generated by the browser.
-- Reviews currently use browser localStorage.
-- Login and activity audit writes require trusted backend implementation.
-- Real commerce requires trusted server-side pricing, payment verification and order processing.
-- Firebase App Check, monitoring and abuse controls should be configured before accepting real customers.
-
-A successful Firebase deployment publishes the portfolio website and its Firestore rules. It does not make the demo checkout a production payment system.
+Review all source changes and environment configuration before any production release. Do not deploy Hosting or Firestore rules without explicit release approval.

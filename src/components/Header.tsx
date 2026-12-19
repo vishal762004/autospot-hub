@@ -67,21 +67,21 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header className="fixed inset-x-0 top-0 z-[70] w-full bg-slate-950/95 backdrop-blur-md border-b border-slate-800 text-white shadow-xl">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex min-h-16 items-center justify-between gap-2 py-2 sm:min-h-20 sm:py-0">
+      <div className="mx-auto w-full max-w-[1700px] px-3 sm:px-5 2xl:px-8">
+        <div className="flex min-h-16 items-center justify-between gap-2 py-2 sm:min-h-20 sm:gap-3 sm:py-0">
           
           {/* DEALERSHIP LOGO & BRAND NAME */}
           <button 
             type="button"
-            className="min-w-0 cursor-pointer text-left focus:outline-none"
+            className="flex-none w-[210px] max-[420px]:w-[178px] max-[360px]:w-[150px] sm:w-[220px] shrink-0 cursor-pointer text-left focus:outline-none"
             onClick={goHome}
             aria-label="Auto Spot Hub home"
           >
-            <Logo size="md" className="max-w-[175px] sm:max-w-none" />
+            <Logo size="sm" className="w-full" />
           </button>
 
           {/* DESKTOP SEARCH BAR */}
-          <div className="hidden lg:flex flex-1 max-w-xs xl:max-w-md mx-3 xl:mx-6">
+          <div className="hidden 2xl:flex w-52 flex-none mx-2">
             <div className="relative w-full">
               <input
                 type="text"
@@ -112,7 +112,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
 
           {/* DESKTOP NAVIGATION TABS */}
-          <nav className="hidden xl:flex items-center gap-1">
+          <nav className="hidden xl:flex shrink-0 items-center gap-0.5">
             {navItems.map((item) => {
               const Icon = item.icon;
               const isActive = activeTab === item.id;
@@ -120,7 +120,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   key={item.id}
                   onClick={() => { setActiveTab(item.id as ActiveTab); setMobileMenuOpen(false); }}
-                  className={`flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-sm font-medium transition-all ${
+                  className={`flex shrink-0 items-center gap-1 px-2.5 py-2 rounded-lg text-[13px] font-medium whitespace-nowrap transition-all ${
                     isActive
                       ? 'bg-amber-500/10 text-amber-400 border border-amber-500/30'
                       : 'text-slate-300 hover:text-white hover:bg-slate-800/60'
@@ -165,7 +165,7 @@ export const Header: React.FC<HeaderProps> = ({
               title="View Cart"
             >
               <ShoppingBag className="w-5 h-5" />
-              {cartCount > 0 && (
+              {currentUser && cartCount > 0 && (
                 <span className="absolute -top-1 -right-1 bg-amber-500 text-slate-950 font-extrabold text-[11px] w-5 h-5 rounded-full flex items-center justify-center animate-bounce shadow-md">
                   {cartCount}
                 </span>
@@ -188,7 +188,7 @@ export const Header: React.FC<HeaderProps> = ({
                     <User className="w-4 h-4 text-amber-400" />
                     <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-emerald-400 border border-slate-900 animate-pulse" />
                   </div>
-                  <span className="hidden sm:inline max-w-[100px] truncate">
+                  <span className="hidden sm:inline max-w-[84px] truncate whitespace-nowrap">
                     {currentUser.displayName || currentUser.email?.split('@')[0]}
                   </span>
                 </button>
@@ -196,7 +196,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <button
                   onClick={onLogout}
                   className="p-2 rounded-full bg-slate-900 border border-slate-700 text-slate-400 hover:text-rose-400 hover:border-rose-500/50 transition-all"
-                  title="Sign Out of Firebase"
+                  title="Sign Out"
                 >
                   <LogOut className="w-4 h-4" />
                 </button>
@@ -204,10 +204,10 @@ export const Header: React.FC<HeaderProps> = ({
             ) : (
               <button
                 onClick={onOpenAuthModal}
-                className="flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-amber-500/10 border border-amber-500/40 text-amber-400 hover:bg-amber-500 hover:text-slate-950 text-xs font-bold transition-all shadow-md cursor-pointer"
+                className="flex shrink-0 items-center gap-1.5 px-2.5 min-[380px]:px-3.5 py-1.5 whitespace-nowrap rounded-full bg-amber-500/10 border border-amber-500/40 text-amber-400 hover:bg-amber-500 hover:text-slate-950 text-xs font-bold transition-all shadow-md cursor-pointer"
               >
                 <LogIn className="w-4 h-4" />
-                <span>Sign In</span>
+                <span className="hidden min-[380px]:inline">Sign In</span>
               </button>
             )}
 

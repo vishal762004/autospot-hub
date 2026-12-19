@@ -1,11 +1,11 @@
 /**
  * @file Footer.tsx
- * @description Footer component displaying showroom description, quick navigation links,
- * contact info, social handles, and copyright notice.
+ * @description Site footer with brand navigation, contact details, collaborator credits,
+ * and copyright information.
  */
 
 import React from 'react';
-import { Phone, Mail, MapPin, Shield } from 'lucide-react';
+import { Phone, Mail, MapPin } from 'lucide-react';
 import { ActiveTab } from '../types';
 import { Logo } from './Logo';
 import { SITE_CONTACT } from '../data/siteConfig';
@@ -30,9 +30,6 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab }) => {
             >
               <Logo size="sm" />
             </button>
-            <p className="text-xs leading-relaxed text-slate-400">
-              A portfolio automotive marketplace demonstrating React, TypeScript, Firebase authentication, Firestore workflows, responsive UI, and production-minded security boundaries.
-            </p>
           </div>
 
           {/* Col 2: Quick Links */}
@@ -85,16 +82,18 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab }) => {
             </ul>
           </div>
 
-          {/* Col 4: Leadership */}
+          {/* Col 4: Project Collaborators */}
           <div className="space-y-3">
             <h4 className="text-xs font-bold text-amber-400 uppercase tracking-wider">
-              Leadership & Team
+              Created Together By
             </h4>
-            <p className="text-xs text-slate-300 font-semibold">
-              Auto Spot Hub Support Team
-            </p>
+            <ul className="space-y-2 text-xs text-slate-200">
+              <li>Rahul Kumar</li>
+              <li>Faisal</li>
+              <li>Vishal</li>
+            </ul>
             <p className="text-[11px] text-slate-500 leading-relaxed">
-              Portfolio demo only. Pricing, tax, payment, delivery, review verification, and contact workflows must be connected to trusted production services before commercial deployment.
+              Built together with equal contribution.
             </p>
           </div>
 
@@ -102,7 +101,7 @@ export const Footer: React.FC<FooterProps> = ({ setActiveTab }) => {
 
         {/* BOTTOM COPYRIGHT */}
         <div className="pt-8 border-t border-slate-900 text-center text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2">
-          <p>&copy; 2026 Auto Spot Hub. Made by Auto Spot Hub Support Team. All rights reserved.</p>
+          <p>&copy; 2026 Auto Spot Hub. Created together by Rahul Kumar, Faisal & Vishal. All rights reserved.</p>
           <div className="flex items-center gap-4 text-[11px]">
             <span>Privacy Policy</span>
             <span>•</span>

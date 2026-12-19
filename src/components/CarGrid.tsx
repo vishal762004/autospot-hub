@@ -4,7 +4,7 @@
  * (Category, Fuel Type, Search, Price Sorting) and pagination.
  */
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Car } from '../types';
 import { CarCard } from './CarCard';
 import { Search, Filter, SlidersHorizontal, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
@@ -34,6 +34,8 @@ export const CarGrid: React.FC<CarGridProps> = ({
   const [selectedFuel, setSelectedFuel] = useState<string>('All');
   const [sortBy, setSortBy] = useState<'featured' | 'price-asc' | 'price-desc'>('featured');
   const [currentPage, setCurrentPage] = useState<number>(1);
+  const showroomRef = useRef<HTMLElement | null>(null);
+  const previousPageRef = useRef(1);
   const itemsPerPage = 9;
 
   // Filter categories list
@@ -45,6 +47,23 @@ export const CarGrid: React.FC<CarGridProps> = ({
   useEffect(() => {
     setCurrentPage(1);
   }, [searchQuery, selectedCategory, selectedFuel, selectedBrandFilter]);
+
+  // Selecting another catalogue page should show that page from its first row,
+  // not preserve the previous page's scroll position near the pagination footer.
+  useEffect(() => {
+    if (previousPageRef.current === currentPage) return undefined;
+    previousPageRef.current = currentPage;
+
+    const frame = window.requestAnimationFrame(() => {
+      const section = showroomRef.current;
+      if (!section) return;
+      const headerOffset = window.innerWidth < 640 ? 96 : 112;
+      const sectionTop = section.getBoundingClientRect().top + window.scrollY - headerOffset;
+      window.scrollTo({ top: Math.max(0, sectionTop), behavior: 'smooth' });
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [currentPage]);
 
   // Search across the fields a customer would reasonably expect to find.
   // Terms are matched individually, so "mercedes v12" can find a V12 Mercedes model.
@@ -102,7 +121,7 @@ export const CarGrid: React.FC<CarGridProps> = ({
   };
 
   return (
-    <section id="showroom" className="mx-auto w-full max-w-7xl px-3 py-8 sm:px-6 sm:py-12 lg:px-8">
+    <section ref={showroomRef} id="showroom" className="mx-auto w-full max-w-7xl scroll-mt-28 px-3 py-8 sm:px-6 sm:py-12 lg:px-8">
       
       {/* SECTION TITLE & BRAND FILTER INDICATOR */}
       <div className="flex flex-col md:flex-row md:items-end justify-between mb-8 gap-4">
